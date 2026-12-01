@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>e-Surat YHASB</title>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/surat.css">
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+</head>
+<body>
+  <div id="banner-demo" class="banner hidden">
+    <b>Mode pratinjau.</b> Firebase belum diatur di <code>js/config.js</code>, jadi surat belum bisa disimpan.
+    Anda tetap bisa mencoba mengisi formulir dan melihat hasil surat.
+  </div>
+
+  <!-- LOGIN -->
+  <section id="v-login" class="login hidden">
+    <h2>e-Surat YHASB</h2>
+    <p>Aplikasi pembuatan surat dan QR tanda tangan<br>Yayasan Haji Agus Salim Bogor</p>
+    <button id="btn-login" class="btn besar">Masuk dengan Google</button>
+    <div id="login-error" class="pesan-error"></div>
+  </section>
+
+  <!-- APLIKASI -->
+  <div id="v-app" class="hidden">
+    <header class="atas">
+      <h1>e-Surat YHASB</h1>
+      <button class="tab aktif" data-tab="buat">Buat Surat</button>
+      <button class="tab" data-tab="arsip">Arsip</button>
+      <span class="user" id="user-email"></span>
+      <button class="tab" id="btn-logout">Keluar</button>
+    </header>
+
+    <main>
+      <!-- BUAT -->
+      <section id="t-buat" class="buat">
+        <div>
+          <div class="panel" id="form-panel">
+            <h3>1. Pilih surat</h3>
+            <div class="field">
+              <label>Unit (kop surat)</label>
+              <select id="f-unit"></select>
+            </div>
+            <div class="field">
+              <label>Jenis surat</label>
+              <select id="f-template"></select>
+            </div>
+            <div class="dua">
+              <div class="field">
+                <label>Tanggal surat</label>
+                <input type="date" id="f-tanggal">
+              </div>
+              <div class="field">
+                <label>No. urut manual</label>
+                <input type="number" id="f-urut" min="1" placeholder="otomatis">
+              </div>
+            </div>
+
+            <hr class="pemisah">
+            <h3>2. Isi surat</h3>
+            <div id="f-fields"></div>
+
+            <hr class="pemisah">
+            <h3>3. Penandatangan</h3>
+            <div class="field">
+              <label>Nama</label>
+              <input type="text" id="f-ttd-nama">
+            </div>
+            <div class="dua">
+              <div class="field">
+                <label>Jabatan</label>
+                <input type="text" id="f-ttd-jabatan">
+              </div>
+              <div class="field">
+                <label>NIP/NIY (opsional)</label>
+                <input type="text" id="f-ttd-nip">
+              </div>
+            </div>
+            <div class="field">
+              <label>Cara tanda tangan</label>
+              <select id="f-mode">
+                <option value="qr">QR saja (tanpa tanda tangan basah)</option>
+                <option value="basah">Tanda tangan basah + QR di samping</option>
+              </select>
+            </div>
+
+            <button id="btn-terbit" class="btn besar">Terbitkan Surat</button>
+            <div class="sub" style="margin-top:6px">Setelah diterbitkan, nomor dan QR dikunci. Surat yang salah cukup dicabut lalu dibuat ulang.</div>
+          </div>
+
+          <div class="panel hasil hidden" id="hasil-panel">
+            <div class="centang">✅</div>
+            <h3>Surat berhasil diterbitkan</h3>
+            <div id="hasil-nomor" style="font-weight:700"></div>
+            <div class="sub" id="hasil-id"></div>
+            <div class="aksi">
+              <button class="btn" id="btn-hasil-cetak">Cetak / Simpan PDF</button>
+              <button class="btn sekunder" id="btn-hasil-salin">Salin link verifikasi</button>
+              <button class="btn sekunder" id="btn-hasil-baru">Buat surat baru</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pratinjau-wrap" id="pratinjau-wrap">
+          <div class="label">Pratinjau (nomor dan QR final muncul setelah diterbitkan)</div>
+          <div class="pratinjau-skala" id="pratinjau"></div>
+        </div>
+      </section>
+
+      <!-- ARSIP -->
+      <section id="t-arsip" class="hidden">
+        <div class="filter">
+          <input type="search" id="cari" placeholder="Cari nomor, perihal, nama…">
+          <select id="filter-unit"><option value="">Semua unit</option></select>
+          <button class="btn sekunder" id="btn-muat">Muat ulang</button>
+        </div>
+        <div class="daftar-surat" id="daftar"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL LIHAT SURAT -->
+  <div class="modal hidden" id="modal">
+    <div class="bar">
+      <span class="judul-modal" id="modal-judul"></span>
+      <button class="btn kecil" id="modal-cetak">Cetak / PDF</button>
+      <button class="btn kecil sekunder" id="modal-salin">Salin link</button>
+      <button class="btn kecil bahaya" id="modal-cabut">Cabut</button>
+      <button class="btn kecil sekunder" id="modal-tutup">Tutup</button>
+    </div>
+    <div class="gulir"><div class="pratinjau-skala" id="modal-isi"></div></div>
+  </div>
+
+  <div id="cetak"></div>
+  <div id="toast" class="hidden"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

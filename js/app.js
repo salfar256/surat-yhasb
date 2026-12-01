@@ -1,0 +1,439 @@
+import { firebaseConfig, ADMIN_EMAILS, KODE_YAYASAN } from "./config.js";
+import { UNITS, getUnit } from "./units.js";
+import { TEMPLATES, getTemplate, perihalDari } from "./templates.js";
+import { renderSurat, verifyLink, cekSemuaAset } from "./render.js";
+import { hariIni, idAcak, formatNomor, tahunDari, tglIndo } from "./util.js";
+
+const FB_VER = "10.12.2";
+const $ = (id) => document.getElementById(id);
+const DEMO = String(firebaseConfig.apiKey || "").startsWith("GANTI");
+const adminList = ADMIN_EMAILS.map((e) => e.toLowerCase().trim());
+
+let fb = null; // { db, auth, fs, au }
+let arsip = [];
+let suratAktif = null; // surat yang sedang dilihat di modal / hasil
+
+// ---------------------------------------------------------------- util UI
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add("hidden"), 2800);
+}
+
+function el(tag, attrs = {}, ...anak) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) e.setAttribute(k, v);
+  }
+  for (const a of anak) e.append(a);
+  return e;
+}
+
+// Skala pratinjau A4 agar muat di layar
+function pasSkala(wadah, isi) {
+  const surat = isi.querySelector(".surat");
+  if (!surat) return;
+  const lebar = wadah.clientWidth - 24;
+  const asli = surat.offsetWidth;
+  const s = Math.min(1, lebar / asli);
+  isi.style.transform = `scale(${s})`;
+  isi.style.height = `${surat.offsetHeight * s}px`;
+  isi.style.width = `${asli}px`;
+}
+
+function cetak(surat) {
+  $("cetak").innerHTML = renderSurat(surat);
+  document.title = `${surat.nomor.replace(/\//g, "-")} ${getTemplate(surat.template).nama}`;
+  setTimeout(() => {
+    window.print();
+    document.title = "e-Surat YHASB";
+  }, 300);
+}
+
+async function salinLink(id) {
+  const link = verifyLink(id);
+  try {
+    await navigator.clipboard.writeText(link);
+    toast("Link verifikasi disalin");
+  } catch {
+    prompt("Salin link ini:", link);
+  }
+}
+
+// ---------------------------------------------------------------- FORM
+let dataTabel = {}; // key -> array baris
+
+function isiPilihan() {
+  for (const u of UNITS) {
+    $("f-unit").append(el("option", { value: u.kode }, u.nama));
+    $("filter-unit").append(el("option", { value: u.kode }, u.nama));
+  }
+  for (const t of TEMPLATES) $("f-template").append(el("option", { value: t.id }, t.nama));
+  $("f-tanggal").value = hariIni();
+  isiPenandatangan();
+}
+
+function isiPenandatangan() {
+  const u = getUnit($("f-unit").value);
+  $("f-ttd-nama").value = u.pimpinan.nama;
+  $("f-ttd-jabatan").value = u.pimpinan.jabatan;
+  $("f-ttd-nip").value = u.pimpinan.nip;
+}
+
+function bangunField() {
+  const t = getTemplate($("f-template").value);
+  const wadah = $("f-fields");
+  wadah.innerHTML = "";
+  dataTabel = {};
+  for (const f of t.fields) {
+    const label = el("label", {}, f.label);
+    if (f.required) label.append(el("span", { class: "wajib" }, " *"));
+    const box = el("div", { class: "field" }, label);
+
+    if (f.type === "table") {
+      dataTabel[f.key] = [{}];
+      const tbl = el("table", { class: "tbl-edit" });
+      const gambarTabel = () => {
+        tbl.innerHTML = "";
+        dataTabel[f.key].forEach((row, i) => {
+          const tr = el("tr");
+          for (const c of f.columns) {
+            const inp = el("input", { placeholder: c.label, value: row[c.key] || "" });
+            inp.addEventListener("input", () => { row[c.key] = inp.value; segarkan(); });
+            tr.append(el("td", {}, inp));
+          }
+          tr.append(el("td", {}, el("button", {
+            class: "hapus", type: "button", title: "Hapus baris",
+            onclick: () => { dataTabel[f.key].splice(i, 1); if (!dataTabel[f.key].length) dataTabel[f.key].push({}); gambarTabel(); segarkan(); },
+          }, "×")));
+          tbl.append(tr);
+        });
+      };
+      gambarTabel();
+      box.append(tbl, el("button", {
+        class: "btn kecil sekunder", type: "button",
+        onclick: () => { dataTabel[f.key].push({}); gambarTabel(); },
+      }, "+ Tambah baris"));
+    } else {
+      let inp;
+      if (f.type === "textarea") inp = el("textarea", { rows: f.rows || 3 });
+      else if (f.type === "select") {
+        inp = el("select");
+        for (const o of f.options) inp.append(el("option", { value: o }, o));
+      } else inp = el("input", { type: f.type || "text" });
+      inp.id = `fld-${f.key}`;
+      if (f.placeholder) inp.placeholder = f.placeholder;
+      if (f.default !== undefined) inp.value = f.default;
+      inp.addEventListener("input", segarkan);
+      inp.addEventListener("change", segarkan);
+      box.append(inp);
+    }
+    wadah.append(box);
+  }
+  segarkan();
+}
+
+function ambilData() {
+  const t = getTemplate($("f-template").value);
+  const d = {};
+  for (const f of t.fields) {
+    if (f.type === "table") {
+      d[f.key] = dataTabel[f.key]
+        .map((r) => Object.fromEntries(f.columns.map((c) => [c.key, (r[c.key] || "").trim()])))
+        .filter((r) => Object.values(r).some(Boolean));
+    } else {
+      d[f.key] = ($(`fld-${f.key}`)?.value || "").trim();
+    }
+  }
+  return d;
+}
+
+function suratDariForm(id = "XXXX-XXXX-XXXX", nomor = null) {
+  const unit = getUnit($("f-unit").value);
+  const tanggal = $("f-tanggal").value || hariIni();
+  return {
+    id,
+    template: $("f-template").value,
+    unit: unit.kode,
+    tanggal,
+    nomor: nomor || formatNomor($("f-urut").value || "…", KODE_YAYASAN, unit, tanggal),
+    data: ambilData(),
+    ttd: {
+      nama: $("f-ttd-nama").value.trim(),
+      jabatan: $("f-ttd-jabatan").value.trim(),
+      nip: $("f-ttd-nip").value.trim(),
+    },
+    mode_ttd: $("f-mode").value,
+    status: "berlaku",
+  };
+}
+
+let _jeda;
+function segarkan() {
+  clearTimeout(_jeda);
+  _jeda = setTimeout(() => {
+    $("pratinjau").innerHTML = renderSurat(suratDariForm());
+    pasSkala($("pratinjau-wrap"), $("pratinjau"));
+  }, 120);
+}
+
+function cekWajib(s) {
+  const t = getTemplate(s.template);
+  const kurang = t.fields
+    .filter((f) => f.required && !String(s.data[f.key] || "").trim())
+    .map((f) => f.label);
+  if (!s.ttd.nama) kurang.push("Nama penandatangan");
+  if (!s.ttd.jabatan) kurang.push("Jabatan penandatangan");
+  return kurang;
+}
+
+// ---------------------------------------------------------------- TERBITKAN
+async function terbitkan() {
+  if (DEMO) {
+    alert("Mode pratinjau: isi dulu konfigurasi Firebase di js/config.js agar surat bisa disimpan.");
+    return;
+  }
+  const draf = suratDariForm();
+  const kurang = cekWajib(draf);
+  if (kurang.length) {
+    alert("Mohon lengkapi:\n- " + kurang.join("\n- "));
+    return;
+  }
+  const t = getTemplate(draf.template);
+  const unit = getUnit(draf.unit);
+  if (!confirm(`Terbitkan ${t.nama} untuk ${unit.nama}?\n\nSetelah diterbitkan, isi surat tidak bisa diubah.`)) return;
+
+  const btn = $("btn-terbit");
+  btn.disabled = true;
+  btn.textContent = "Menyimpan…";
+  const { db, fs } = fb;
+  const id = idAcak();
+  const tahun = tahunDari(draf.tanggal);
+  const urutManual = parseInt($("f-urut").value, 10);
+
+  try {
+    let nomor;
+    await fs.runTransaction(db, async (tx) => {
+      const cRef = fs.doc(db, "counters", `${unit.kode}_${tahun}`);
+      const cSnap = await tx.get(cRef);
+      const terakhir = cSnap.exists() ? cSnap.data().last || 0 : 0;
+      const urut = urutManual > 0 ? urutManual : terakhir + 1;
+      nomor = formatNomor(urut, KODE_YAYASAN, unit, draf.tanggal);
+
+      tx.set(cRef, { last: Math.max(terakhir, urut), updatedAt: fs.serverTimestamp() });
+      tx.set(fs.doc(db, "surat", id), {
+        ...draf, id, nomor, urut, tahun,
+        jenis: t.nama,
+        perihal: perihalDari(t, draf.data),
+        ringkas: t.ringkas(draf.data),
+        dibuatOleh: fb.auth.currentUser.email,
+        dibuatPada: fs.serverTimestamp(),
+      });
+      tx.set(fs.doc(db, "verifikasi", id), {
+        nomor,
+        jenis: t.nama,
+        perihal: perihalDari(t, draf.data),
+        ringkas: t.ringkas(draf.data),
+        unit: unit.nama,
+        tanggal: draf.tanggal,
+        penandatangan: draf.ttd.nama,
+        jabatan: draf.ttd.jabatan,
+        status: "berlaku",
+        dibuatPada: fs.serverTimestamp(),
+      });
+    });
+
+    suratAktif = { ...draf, id, nomor };
+    $("hasil-nomor").textContent = nomor;
+    $("hasil-id").textContent = `Kode verifikasi: ${id}`;
+    $("form-panel").classList.add("hidden");
+    $("hasil-panel").classList.remove("hidden");
+    $("pratinjau").innerHTML = renderSurat(suratAktif);
+    pasSkala($("pratinjau-wrap"), $("pratinjau"));
+    $("f-urut").value = "";
+    toast("Surat tersimpan");
+  } catch (e) {
+    console.error(e);
+    alert("Gagal menyimpan surat: " + (e.message || e));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Terbitkan Surat";
+  }
+}
+
+function suratBaru() {
+  $("hasil-panel").classList.add("hidden");
+  $("form-panel").classList.remove("hidden");
+  bangunField();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// ---------------------------------------------------------------- ARSIP
+async function muatArsip() {
+  if (DEMO) {
+    $("daftar").innerHTML = `<div class="kosong">Arsip tersedia setelah Firebase diatur.</div>`;
+    return;
+  }
+  const { db, fs } = fb;
+  $("daftar").innerHTML = `<div class="kosong">Memuat…</div>`;
+  try {
+    const q = fs.query(fs.collection(db, "surat"), fs.orderBy("dibuatPada", "desc"), fs.limit(300));
+    const snap = await fs.getDocs(q);
+    arsip = snap.docs.map((d) => d.data());
+    gambarArsip();
+  } catch (e) {
+    console.error(e);
+    $("daftar").innerHTML = `<div class="kosong">Gagal memuat arsip: ${e.message}</div>`;
+  }
+}
+
+function gambarArsip() {
+  const kata = $("cari").value.toLowerCase().trim();
+  const unit = $("filter-unit").value;
+  const hasil = arsip.filter((s) => {
+    if (unit && s.unit !== unit) return false;
+    if (!kata) return true;
+    return [s.nomor, s.jenis, s.perihal, s.ringkas, s.id].join(" ").toLowerCase().includes(kata);
+  });
+  const wadah = $("daftar");
+  wadah.innerHTML = "";
+  if (!hasil.length) {
+    wadah.innerHTML = `<div class="kosong">Belum ada surat.</div>`;
+    return;
+  }
+  for (const s of hasil) {
+    wadah.append(el("div", { class: "kartu" },
+      el("div", { class: "info" },
+        el("div", { class: "nomor" }, s.nomor + "  "),
+        el("div", {}, `${s.jenis} — ${s.ringkas || s.perihal || ""}`),
+        el("div", { class: "ket" }, `${getUnit(s.unit).nama} · ${tglIndo(s.tanggal)} · ${s.id}`),
+      ),
+      el("span", { class: `lencana ${s.status === "dicabut" ? "dicabut" : ""}` }, s.status === "dicabut" ? "Dicabut" : "Berlaku"),
+      el("button", { class: "btn kecil", onclick: () => bukaModal(s) }, "Lihat / Cetak"),
+    ));
+  }
+}
+
+function bukaModal(s) {
+  suratAktif = s;
+  $("modal-judul").textContent = `${s.nomor} · ${s.jenis}`;
+  $("modal-cabut").classList.toggle("hidden", s.status === "dicabut");
+  $("modal-isi").innerHTML = renderSurat(s);
+  $("modal").classList.remove("hidden");
+  pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
+}
+
+async function cabut() {
+  const s = suratAktif;
+  if (!s) return;
+  const alasan = prompt(`Cabut surat ${s.nomor}?\n\nTulis alasan pencabutan (akan tampil di halaman verifikasi):`);
+  if (alasan === null) return;
+  const { db, fs } = fb;
+  try {
+    const batch = fs.writeBatch(db);
+    const upd = { status: "dicabut", alasanCabut: alasan.trim() || "-", dicabutPada: fs.serverTimestamp() };
+    batch.update(fs.doc(db, "surat", s.id), upd);
+    batch.update(fs.doc(db, "verifikasi", s.id), upd);
+    await batch.commit();
+    s.status = "dicabut";
+    toast("Surat dicabut");
+    $("modal").classList.add("hidden");
+    gambarArsip();
+  } catch (e) {
+    alert("Gagal mencabut: " + e.message);
+  }
+}
+
+// ---------------------------------------------------------------- TAB & AUTH
+function pindahTab(nama) {
+  document.querySelectorAll(".tab[data-tab]").forEach((b) => b.classList.toggle("aktif", b.dataset.tab === nama));
+  $("t-buat").classList.toggle("hidden", nama !== "buat");
+  $("t-arsip").classList.toggle("hidden", nama !== "arsip");
+  if (nama === "arsip") muatArsip();
+  else segarkan();
+}
+
+function tampilkanApp(email) {
+  $("v-login").classList.add("hidden");
+  $("v-app").classList.remove("hidden");
+  $("user-email").textContent = email || "mode pratinjau";
+  $("btn-logout").classList.toggle("hidden", !email);
+  segarkan();
+}
+
+async function mulaiFirebase() {
+  const [app, au, fs] = await Promise.all([
+    import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app.js`),
+    import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-auth.js`),
+    import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-firestore.js`),
+  ]);
+  const fbApp = app.initializeApp(firebaseConfig);
+  const auth = au.getAuth(fbApp);
+  const db = fs.getFirestore(fbApp);
+  fb = { auth, db, au, fs };
+
+  $("btn-login").onclick = async () => {
+    $("login-error").textContent = "";
+    try {
+      await au.signInWithPopup(auth, new au.GoogleAuthProvider());
+    } catch (e) {
+      $("login-error").textContent = "Gagal masuk: " + (e.code || e.message);
+    }
+  };
+  $("btn-logout").onclick = () => au.signOut(auth);
+
+  au.onAuthStateChanged(auth, async (user) => {
+    if (!user) {
+      $("v-app").classList.add("hidden");
+      $("v-login").classList.remove("hidden");
+      return;
+    }
+    if (!adminList.includes((user.email || "").toLowerCase())) {
+      await au.signOut(auth);
+      $("login-error").textContent = `Akun ${user.email} tidak terdaftar sebagai admin e-Surat.`;
+      return;
+    }
+    tampilkanApp(user.email);
+  });
+}
+
+// ---------------------------------------------------------------- MULAI
+isiPilihan();
+bangunField();
+cekSemuaAset(UNITS.map((u) => u.kode)).then(segarkan);
+
+$("f-unit").addEventListener("change", () => { isiPenandatangan(); segarkan(); });
+$("f-template").addEventListener("change", bangunField);
+["f-tanggal", "f-urut", "f-ttd-nama", "f-ttd-jabatan", "f-ttd-nip", "f-mode"].forEach((id) =>
+  $(id).addEventListener("input", segarkan)
+);
+$("btn-terbit").onclick = terbitkan;
+$("btn-hasil-cetak").onclick = () => cetak(suratAktif);
+$("btn-hasil-salin").onclick = () => salinLink(suratAktif.id);
+$("btn-hasil-baru").onclick = suratBaru;
+document.querySelectorAll(".tab[data-tab]").forEach((b) => (b.onclick = () => pindahTab(b.dataset.tab)));
+$("cari").addEventListener("input", gambarArsip);
+$("filter-unit").addEventListener("change", gambarArsip);
+$("btn-muat").onclick = muatArsip;
+$("modal-tutup").onclick = () => $("modal").classList.add("hidden");
+$("modal-cetak").onclick = () => cetak(suratAktif);
+$("modal-salin").onclick = () => salinLink(suratAktif.id);
+$("modal-cabut").onclick = cabut;
+window.addEventListener("resize", () => {
+  pasSkala($("pratinjau-wrap"), $("pratinjau"));
+  if (!$("modal").classList.contains("hidden")) pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
+});
+
+if (DEMO) {
+  $("banner-demo").classList.remove("hidden");
+  tampilkanApp(null);
+} else {
+  mulaiFirebase().catch((e) => {
+    console.error(e);
+    alert("Gagal memuat Firebase: " + e.message);
+  });
+}

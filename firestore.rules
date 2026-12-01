@@ -1,0 +1,44 @@
+rules_version = '2';
+
+// Salin seluruh isi file ini ke:
+// Firebase Console > Firestore Database > Rules > Publish
+//
+// GANTI email di fungsi isAdmin() dengan email Google Anda
+// (harus sama dengan ADMIN_EMAILS di js/config.js).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'GANTI_EMAIL_ANDA@gmail.com'
+        ];
+    }
+
+    // Data lengkap surat: hanya admin.
+    match /surat/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // Penghitung nomor surat: hanya admin.
+    match /counters/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // Ringkasan untuk verifikasi QR:
+    // publik boleh membaca SATU dokumen jika tahu ID-nya,
+    // tetapi TIDAK boleh melihat daftar semua surat.
+    match /verifikasi/{id} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Selain itu, tutup semua.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

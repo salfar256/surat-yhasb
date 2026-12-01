@@ -1,0 +1,88 @@
+/* Tampilan surat A4 — dipakai di layar (pratinjau) dan saat dicetak */
+
+.surat {
+  box-sizing: border-box;
+  width: 210mm;
+  min-height: 297mm;
+  padding: 12mm 20mm 18mm 25mm;
+  margin: 0 auto;
+  background: #fff;
+  color: #000;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 12pt;
+  line-height: 1.45;
+  position: relative;
+}
+.surat p { margin: 0 0 8pt; text-align: justify; }
+.surat p.indent { padding-left: 1.2em; }
+
+/* KOP */
+.kop { border-bottom: 3px double #000; padding-bottom: 6pt; margin-bottom: 14pt; }
+.kop-gambar { display: block; width: 100%; }
+.kop.pakai-gambar .kop-teks { display: none; }
+.kop.pakai-gambar { border-bottom: none; padding-bottom: 0; }
+.kop-teks { display: flex; align-items: center; gap: 10pt; }
+.kop-logo { width: 22mm; height: 22mm; object-fit: contain; flex: none; }
+.kop-isi { flex: 1; text-align: center; }
+.kop-1 { font-size: 12pt; font-weight: bold; letter-spacing: .5pt; }
+.kop-2 { font-size: 17pt; font-weight: bold; letter-spacing: .5pt; line-height: 1.2; }
+.kop-3 { font-size: 9.5pt; }
+
+/* JUDUL (surat keterangan/tugas) */
+.judul { text-align: center; margin: 4pt 0 14pt; }
+.judul-1 { font-weight: bold; text-decoration: underline; font-size: 13pt; }
+
+/* KEPALA FORMAL */
+.kepala-formal { border-collapse: collapse; margin-bottom: 10pt; }
+.kepala-formal td, .rincian td { padding: 0 4pt 0 0; vertical-align: top; }
+.kepala-formal .k { width: 22mm; }
+.t { width: 4mm; }
+.kepada { margin-bottom: 12pt; }
+
+/* RINCIAN "Nama : ..." */
+.rincian { border-collapse: collapse; margin: 0 0 8pt 1.2em; }
+.rincian .k { width: 48mm; }
+
+/* TABEL DAFTAR */
+.daftar { width: 100%; border-collapse: collapse; margin: 0 0 10pt; font-size: 11pt; }
+.daftar th, .daftar td { border: 1px solid #000; padding: 2pt 5pt; vertical-align: top; text-align: left; }
+.daftar th { background: #eee; text-align: center; }
+.daftar .no { width: 9mm; text-align: center; }
+
+/* TANDA TANGAN */
+.ttd-wrap { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 14pt; page-break-inside: avoid; break-inside: avoid; }
+.ttd-qr-kiri { width: 45mm; text-align: center; font-size: 8pt; }
+.ttd { width: 75mm; }
+.ttd-ruang { height: 28mm; display: flex; align-items: center; }
+.ttd-nama { font-weight: bold; text-decoration: underline; }
+.qr svg { width: 26mm; height: 26mm; display: block; }
+.ttd-qr-kiri .qr svg { margin: 0 auto 2pt; }
+
+/* KAKI */
+.kaki {
+  position: absolute; left: 25mm; right: 20mm; bottom: 8mm;
+  border-top: 1px solid #999; padding-top: 3pt;
+  font-size: 8pt; color: #333; font-family: Arial, sans-serif;
+}
+
+/* Tanda DICABUT */
+.surat.dicabut::after {
+  content: "DICABUT";
+  position: absolute; top: 40%; left: 50%;
+  transform: translate(-50%, -50%) rotate(-25deg);
+  font: bold 70pt Arial, sans-serif; color: rgba(200, 0, 0, .25);
+  border: 6px solid rgba(200, 0, 0, .25); padding: 4mm 10mm;
+}
+
+.kop-3 { font-size: 9pt; }
+
+/* Cetak: margin diatur oleh @page supaya surat yang lebih dari 1 halaman tetap rapi */
+@page { size: A4; margin: 10mm 20mm 14mm 25mm; }
+@media print {
+  body > *:not(#cetak) { display: none !important; }
+  body { background: #fff; }
+  #cetak { display: block !important; }
+  .surat { width: auto; min-height: 0; padding: 0; margin: 0; box-shadow: none !important; }
+  .kaki { position: static; margin-top: 18pt; }
+  .surat.dicabut::after { position: fixed; }
+}

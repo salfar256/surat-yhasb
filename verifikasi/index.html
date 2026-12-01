@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Verifikasi Surat – Ibnu Aqil</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #f4f6f5; color: #1d2939;
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      display: flex; flex-direction: column; align-items: center; padding: 20px 14px; }
+    .kartu { width: 100%; max-width: 460px; background: #fff; border-radius: 18px;
+      box-shadow: 0 4px 24px rgba(0,0,0,.07); overflow: hidden; }
+    .atas { padding: 22px 20px; text-align: center; color: #fff; }
+    .atas .ikon { font-size: 54px; line-height: 1; }
+    .atas h1 { margin: 8px 0 2px; font-size: 22px; }
+    .atas p { margin: 0; opacity: .95; font-size: 14px; }
+    .asli { background: #0f6b4f; }
+    .cabut { background: #b54708; }
+    .palsu { background: #b42318; }
+    .muat { background: #667085; }
+    .isi { padding: 16px 20px 20px; }
+    table { width: 100%; border-collapse: collapse; }
+    td { padding: 7px 0; border-bottom: 1px solid #eaecf0; vertical-align: top; font-size: 15px; }
+    td.k { color: #667085; width: 38%; padding-right: 10px; font-size: 14px; }
+    .catatan { margin-top: 14px; font-size: 13px; color: #475467; background: #f9fafb;
+      border-radius: 10px; padding: 10px 12px; }
+    .kode { font-family: ui-monospace, monospace; letter-spacing: 1px; }
+    form { display: flex; gap: 8px; margin-top: 10px; }
+    input { flex: 1; padding: 10px; border: 1px solid #d0d5dd; border-radius: 10px; font: inherit; text-transform: uppercase; }
+    button { padding: 10px 14px; border: none; border-radius: 10px; background: #0f6b4f; color: #fff; font: inherit; font-weight: 600; }
+    footer { margin-top: 16px; font-size: 12px; color: #667085; text-align: center; }
+    footer a { color: #0f6b4f; }
+  </style>
+</head>
+<body>
+  <div class="kartu">
+    <div class="atas muat" id="atas">
+      <div class="ikon" id="ikon">⏳</div>
+      <h1 id="judul">Memeriksa surat…</h1>
+      <p id="sub">Mohon tunggu sebentar</p>
+    </div>
+    <div class="isi" id="isi"></div>
+  </div>
+  <footer>
+    Layanan verifikasi surat resmi<br>
+    <b>Yayasan Haji Agus Salim Bogor</b> · <a href="https://ibnuaqileducationcenter.id">ibnuaqileducationcenter.id</a>
+  </footer>
+
+  <script type="module">
+    import { firebaseConfig } from "../js/config.js";
+    import { tglIndo } from "../js/util.js";
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    function tampil(kelas, ikon, judul, sub, isiHtml) {
+      $("atas").className = "atas " + kelas;
+      $("ikon").textContent = ikon;
+      $("judul").textContent = judul;
+      $("sub").textContent = sub;
+      $("isi").innerHTML = isiHtml;
+    }
+
+    function formCari(nilai = "") {
+      return `
+        <p style="margin:0">Masukkan kode verifikasi yang tercetak di bagian bawah surat:</p>
+        <form onsubmit="event.preventDefault(); location.search='?id='+encodeURIComponent(this.kode.value.trim().toUpperCase())">
+          <input name="kode" placeholder="XXXX-XXXX-XXXX" value="${esc(nilai)}" autocomplete="off">
+          <button>Periksa</button>
+        </form>`;
+    }
+
+    function rincian(v, id) {
+      const baris = [
+        ["Nomor surat", v.nomor],
+        ["Jenis", v.jenis],
+        ["Perihal", v.perihal],
+        ["Keterangan", v.ringkas],
+        ["Diterbitkan oleh", v.unit],
+        ["Tanggal surat", tglIndo(v.tanggal)],
+        ["Penandatangan", `${v.penandatangan}${v.jabatan ? ` (${v.jabatan})` : ""}`],
+        ["Kode verifikasi", `<span class="kode">${esc(id)}</span>`],
+      ];
+      return `<table>${baris
+        .filter(([, val]) => val)
+        .map(([k, val]) => `<tr><td class="k">${k}</td><td>${k === "Kode verifikasi" ? val : esc(val)}</td></tr>`)
+        .join("")}</table>`;
+    }
+
+    const id = (new URLSearchParams(location.search).get("id") || "").trim().toUpperCase();
+
+    async function periksa() {
+      if (!id) {
+        tampil("muat", "🔎", "Verifikasi Surat", "Ibnu Aqil Education Center", formCari());
+        return;
+      }
+      if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(id)) {
+        tampil("palsu", "❌", "Kode tidak valid", "Format kode verifikasi tidak dikenali", formCari(id));
+        return;
+      }
+      if (String(firebaseConfig.apiKey).startsWith("GANTI")) {
+        tampil("muat", "⚙️", "Belum diatur", "Konfigurasi Firebase belum diisi", "");
+        return;
+      }
+      try {
+        const V = "10.12.2";
+        const app = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
+        const fs = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+        const db = fs.getFirestore(app.initializeApp(firebaseConfig));
+        const snap = await fs.getDoc(fs.doc(db, "verifikasi", id));
+
+        if (!snap.exists()) {
+          tampil("palsu", "❌", "SURAT TIDAK TERDAFTAR", "Kode ini tidak ada dalam arsip resmi kami",
+            `<div class="catatan">Surat dengan kode <b class="kode">${esc(id)}</b> tidak pernah diterbitkan oleh Yayasan Haji Agus Salim Bogor. Kemungkinan surat ini <b>tidak asli</b>. Silakan hubungi pihak sekolah untuk konfirmasi.</div>` + formCari());
+          return;
+        }
+        const v = snap.data();
+        if (v.status === "dicabut") {
+          tampil("cabut", "⚠️", "SURAT SUDAH DICABUT", "Surat ini pernah diterbitkan tetapi tidak berlaku lagi",
+            rincian(v, id) + `<div class="catatan"><b>Alasan pencabutan:</b> ${esc(v.alasanCabut || "-")}</div>`);
+          return;
+        }
+        tampil("asli", "✅", "SURAT ASLI", `Diterbitkan resmi oleh ${v.unit}`,
+          rincian(v, id) +
+          `<div class="catatan"><b>Penting:</b> cocokkan nomor, perihal, dan nama di atas dengan surat yang Anda pegang. Jika ada yang berbeda, surat tersebut kemungkinan telah dipalsukan.</div>`);
+      } catch (e) {
+        console.error(e);
+        tampil("muat", "📶", "Gagal memeriksa", "Periksa koneksi internet lalu muat ulang halaman", "");
+      }
+    }
+    periksa();
+  </script>
+</body>
+</html>
