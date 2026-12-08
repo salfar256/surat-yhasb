@@ -37,7 +37,7 @@ export function cekAset(nama) {
   });
 }
 export function cekSemuaAset(kodeUnit) {
-  return Promise.all(["logo", ...kodeUnit].map(cekAset));
+  return Promise.all([...kodeUnit, ...kodeUnit.map((k) => `logo-${k}`)].map(cekAset));
 }
 
 // "Kepala Sekolah" + "SMA Ibnu Aqil" -> "Kepala Sekolah SMA Ibnu Aqil"
@@ -53,22 +53,34 @@ export function jabatanLengkap(jabatan, unit) {
 }
 
 function kop(unit) {
-  // Jika ada kop/<KODE>.png, gambar itu dipakai utuh; jika tidak, kop teks.
+  // Jika ada kop/<KODE>.png (gambar kop utuh), gambar itu dipakai.
   if (aset[unit.kode]) {
     return `<div class="kop pakai-gambar"><img class="kop-gambar" src="${urlAset(unit.kode)}" alt=""></div>`;
   }
+  // Logo kiri: logo unit; jika belum ada, logo yayasan.
+  // Logo kanan: logo yayasan (hanya untuk unit, bukan surat yayasan).
+  const kiri = aset[`logo-${unit.kode}`] ? `logo-${unit.kode}` : (aset["logo-YYS"] ? "logo-YYS" : null);
+  const kanan = unit.kode !== "YYS" && kiri !== "logo-YYS" && aset["logo-YYS"] ? "logo-YYS" : null;
+  const logo = (n, k) => n ? `<img class="kop-logo ${k}" src="${urlAset(n)}" alt="">` : `<div class="kop-logo ${k}"></div>`;
+  const [alamat1, alamat2 = ""] = String(unit.alamat || "").split("|").map((x) => x.trim());
+  const titik = `<span class="kop-titik">•</span>`;
+  const baris4 = [alamat2, unit.telepon, unit.email, unit.kontak].filter(Boolean).map(esc).join(titik);
+  const n = (unit.baris2 || "").length;
+  const ukuran = n > 26 ? "sangat-panjang" : n > 18 ? "panjang" : "";
   return `
   <div class="kop">
     <div class="kop-teks">
-      ${aset.logo ? `<img class="kop-logo" src="${urlAset("logo")}" alt="">` : `<div class="kop-logo"></div>`}
+      ${logo(kiri, "kiri")}
       <div class="kop-isi">
         <div class="kop-1">${esc(unit.baris1)}</div>
-        <div class="kop-2">${esc(unit.baris2)}</div>
-        <div class="kop-3">${esc(unit.alamat)}</div>
-        <div class="kop-3">${esc(unit.kontak)}</div>
+        <div class="kop-2 ${ukuran}">${esc(unit.baris2)}</div>
+        ${unit.sub ? `<div class="kop-sub">${esc(unit.sub)}</div>` : ""}
+        <div class="kop-3">${esc(alamat1)}</div>
+        <div class="kop-3">${baris4}</div>
       </div>
-      <div class="kop-logo kop-spacer"></div>
+      ${logo(kanan, "kanan")}
     </div>
+    <div class="kop-garis"><span class="g1"></span><span class="g2"></span></div>
   </div>`;
 }
 

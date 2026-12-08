@@ -73,6 +73,7 @@ async function buatPdf(surat) {
   const wadah = $("pdf-kerja");
   wadah.innerHTML = renderSurat(surat);
   const lembar = wadah.querySelector(".surat");
+  await document.fonts?.ready;
   // Sedikit di bawah 297mm agar tidak muncul halaman kosong karena pembulatan.
   lembar.style.minHeight = "296mm";
   // html2canvas kurang akurat menggambar SVG langsung: ubah QR menjadi <img>.

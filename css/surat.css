@@ -16,17 +16,30 @@
 .surat p { margin: 0 0 8pt; text-align: justify; }
 .surat p.indent { padding-left: 1.2em; }
 
+@font-face { font-family: "Montserrat"; font-weight: 500; font-style: normal; font-display: swap; src: url("../fonts/montserrat-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Montserrat"; font-weight: 600; font-style: normal; font-display: swap; src: url("../fonts/montserrat-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Montserrat"; font-weight: 700; font-style: normal; font-display: swap; src: url("../fonts/montserrat-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Montserrat"; font-weight: 800; font-style: normal; font-display: swap; src: url("../fonts/montserrat-latin-800-normal.woff2") format("woff2"); }
+
 /* KOP */
-.kop { border-bottom: 3px double #000; padding-bottom: 6pt; margin-bottom: 14pt; }
+.kop { margin: 0 0 14pt; font-family: "Montserrat", "Segoe UI", Arial, sans-serif; color: #0f3d24; }
 .kop-gambar { display: block; width: 100%; }
-.kop.pakai-gambar .kop-teks { display: none; }
-.kop.pakai-gambar { border-bottom: none; padding-bottom: 0; }
-.kop-teks { display: flex; align-items: center; gap: 10pt; }
-.kop-logo { width: 22mm; height: 22mm; object-fit: contain; flex: none; }
-.kop-isi { flex: 1; text-align: center; }
-.kop-1 { font-size: 12pt; font-weight: bold; letter-spacing: .5pt; }
-.kop-2 { font-size: 17pt; font-weight: bold; letter-spacing: .5pt; line-height: 1.2; }
-.kop-3 { font-size: 9.5pt; }
+.kop.pakai-gambar .kop-teks, .kop.pakai-gambar .kop-garis { display: none; }
+.kop-teks { display: flex; align-items: center; gap: 4mm; padding-bottom: 3mm; }
+.kop-logo { width: 25mm; height: 25mm; object-fit: contain; flex: none; }
+.kop-isi { flex: 1; min-width: 0; text-align: center; line-height: 1.3; }
+.kop-1 { font-size: 9.5pt; font-weight: 600; letter-spacing: 2.2pt; color: #8a6d1f; }
+.kop-2 { font-size: 20pt; font-weight: 800; letter-spacing: .6pt; color: #14532d; margin: 1.5pt 0 1pt; white-space: nowrap; }
+.kop-2.panjang { font-size: 16pt; }
+.kop-2.sangat-panjang { font-size: 13.5pt; letter-spacing: .2pt; }
+.kop-sub { font-size: 8.5pt; font-weight: 600; letter-spacing: .4pt; color: #14532d; margin-bottom: 2pt; }
+.kop-3 { font-size: 7.8pt; color: #374151; white-space: nowrap; }
+.kop-titik { color: #b8902a; margin: 0 5pt; }
+.kop-garis { display: block; }
+.kop-garis span { display: block; }
+.kop-garis .g1 { height: 2.4pt; background: #14532d; background: linear-gradient(90deg, #0f3d24, #1f7a3d 50%, #0f3d24); }
+.kop-garis .g2 { height: 1pt; margin-top: 1.4pt; background: #c9a43a; background: linear-gradient(90deg, #a8822a, #e2c46a 50%, #a8822a); }
+@media print { .kop-garis .g1, .kop-garis .g2 { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 
 /* JUDUL (surat keterangan/tugas) */
 .judul { text-align: center; margin: 4pt 0 14pt; }
