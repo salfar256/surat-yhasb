@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>Verifikasi Surat – e-Surat YHASB</title>
+  <meta name="description" content="Periksa keaslian surat resmi Yayasan Haji Agus Salim Bogor (Ibnu Aqil Education Center) dengan memindai QR atau memasukkan kode verifikasi.">
   <link rel="icon" type="image/png" sizes="32x32" href="../img/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../img/icon-192.png">
   <link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
@@ -124,6 +125,11 @@
     }
 
     const id = (new URLSearchParams(location.search).get("id") || "").trim().toUpperCase();
+    if (id) {
+      const m = document.createElement("meta");
+      m.name = "robots"; m.content = "noindex, nofollow";
+      document.head.append(m);
+    }
     const ADA_API = /^https:\/\//.test(API_URL || "");
     const POLA = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 

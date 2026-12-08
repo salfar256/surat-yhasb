@@ -1,0 +1,6 @@
+User-agent: *
+# Halaman verifikasi umum boleh diindeks, hasil per surat tidak.
+Allow: /verifikasi/$
+Disallow: /verifikasi/?
+Disallow: /
+Allow: /$
