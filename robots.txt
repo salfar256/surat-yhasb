@@ -1,6 +1,9 @@
 User-agent: *
-# Halaman verifikasi umum boleh diindeks, hasil per surat tidak.
+# Halaman verifikasi umum boleh diindeks; hasil per surat (?id=...) tidak.
 Allow: /verifikasi/$
+Allow: /css/
+Allow: /js/
+Allow: /img/
+Allow: /fonts/
 Disallow: /verifikasi/?
 Disallow: /
-Allow: /$
