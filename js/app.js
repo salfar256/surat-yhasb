@@ -1,4 +1,4 @@
-import { firebaseConfig, ADMIN_EMAILS, KODE_YAYASAN } from "./config.js";
+import { firebaseConfig, ADMIN_EMAILS, KODE_YAYASAN, API_URL } from "./config.js";
 import { UNITS, getUnit } from "./units.js";
 import { TEMPLATES, getTemplate, perihalDari } from "./templates.js";
 import { renderSurat, verifyLink, cekSemuaAset } from "./render.js";
@@ -7,6 +7,7 @@ import { hariIni, idAcak, formatNomor, tahunDari, tglIndo } from "./util.js";
 const FB_VER = "10.12.2";
 const $ = (id) => document.getElementById(id);
 const DEMO = String(firebaseConfig.apiKey || "").startsWith("GANTI");
+const ADA_API = /^https:\/\//.test(API_URL || "");
 const adminList = ADMIN_EMAILS.map((e) => e.toLowerCase().trim());
 
 let fb = null; // { db, auth, fs, au }
@@ -52,6 +53,83 @@ function cetak(surat) {
     window.print();
     document.title = "e-Surat YHASB";
   }, 300);
+}
+
+// ---------------------------------------------------------------- PDF (Railway)
+function muatSkrip(src) {
+  return new Promise((ok, gagal) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = ok;
+    s.onerror = () => gagal(new Error("Gagal memuat " + src));
+    document.head.append(s);
+  });
+}
+
+// Membuat file PDF A4 dari tampilan surat (sama dengan pratinjau).
+async function buatPdf(surat) {
+  await muatSkrip("https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js");
+  const wadah = $("pdf-kerja");
+  wadah.innerHTML = renderSurat(surat);
+  await Promise.all([...wadah.querySelectorAll("img")].map((i) =>
+    i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; })));
+  try {
+    return await globalThis.html2pdf().set({
+      margin: 0,
+      image: { type: "jpeg", quality: 0.95 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#fff" },
+      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+      pagebreak: { mode: ["css", "legacy"] },
+    }).from(wadah.querySelector(".surat")).outputPdf("blob");
+  } finally {
+    wadah.innerHTML = "";
+  }
+}
+
+async function tokenAdmin() {
+  return fb.auth.currentUser.getIdToken();
+}
+
+// Buat PDF lalu simpan ke bucket Railway. Mengembalikan true jika berhasil.
+async function simpanPdf(surat) {
+  if (!ADA_API || DEMO) return false;
+  const blob = await buatPdf(surat);
+  const r = await fetch(`${API_URL}/pdf/${encodeURIComponent(surat.id)}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${await tokenAdmin()}`, "Content-Type": "application/pdf" },
+    body: blob,
+  });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+  await fb.fs.updateDoc(fb.fs.doc(fb.db, "surat", surat.id), { pdf: true });
+  surat.pdf = true;
+  return true;
+}
+
+// Buka PDF tersimpan; jika belum ada, buat dan simpan dulu.
+async function bukaPdf(surat) {
+  if (!ADA_API || DEMO) {
+    alert("Penyimpanan PDF belum diatur (API_URL di js/config.js).");
+    return;
+  }
+  const jendela = window.open("", "_blank");
+  try {
+    const minta = async () => fetch(`${API_URL}/pdf/${encodeURIComponent(surat.id)}/link`, {
+      headers: { Authorization: `Bearer ${await tokenAdmin()}` },
+    });
+    let r = await minta();
+    if (r.status === 404) {
+      toast("PDF belum tersimpan, sedang dibuat…");
+      await simpanPdf(surat);
+      r = await minta();
+    }
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+    const { url } = await r.json();
+    if (jendela) jendela.location = url; else location.href = url;
+  } catch (e) {
+    jendela?.close();
+    alert("Gagal membuka PDF: " + (e.message || e));
+  }
 }
 
 async function salinLink(id) {
@@ -168,6 +246,7 @@ function suratDariForm(id = "XXXX-XXXX-XXXX", nomor = null) {
       nip: $("f-ttd-nip").value.trim(),
     },
     mode_ttd: $("f-mode").value,
+    pdfPublik: $("f-pdf-publik").checked,
     status: "berlaku",
   };
 }
@@ -243,6 +322,7 @@ async function terbitkan() {
         penandatangan: draf.ttd.nama,
         jabatan: draf.ttd.jabatan,
         status: "berlaku",
+        pdfPublik: ADA_API && draf.pdfPublik,
         dibuatPada: fs.serverTimestamp(),
       });
     });
@@ -256,6 +336,18 @@ async function terbitkan() {
     pasSkala($("pratinjau-wrap"), $("pratinjau"));
     $("f-urut").value = "";
     toast("Surat tersimpan");
+
+    if (ADA_API) {
+      $("hasil-pdf").textContent = "Menyimpan PDF ke arsip…";
+      btn.textContent = "Menyimpan PDF…";
+      try {
+        await simpanPdf(suratAktif);
+        $("hasil-pdf").textContent = "PDF tersimpan di arsip.";
+      } catch (e) {
+        console.error(e);
+        $("hasil-pdf").textContent = "PDF belum tersimpan (" + (e.message || e) + "). Klik \"Unduh PDF tersimpan\" untuk mencoba lagi.";
+      }
+    }
   } catch (e) {
     console.error(e);
     alert("Gagal menyimpan surat: " + (e.message || e));
@@ -267,6 +359,7 @@ async function terbitkan() {
 
 function suratBaru() {
   $("hasil-panel").classList.add("hidden");
+  $("hasil-pdf").textContent = "";
   $("form-panel").classList.remove("hidden");
   bangunField();
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -413,6 +506,8 @@ $("f-template").addEventListener("change", bangunField);
 );
 $("btn-terbit").onclick = terbitkan;
 $("btn-hasil-cetak").onclick = () => cetak(suratAktif);
+$("btn-hasil-pdf").onclick = () => bukaPdf(suratAktif);
+$("modal-pdf").onclick = () => bukaPdf(suratAktif);
 $("btn-hasil-salin").onclick = () => salinLink(suratAktif.id);
 $("btn-hasil-baru").onclick = suratBaru;
 document.querySelectorAll(".tab[data-tab]").forEach((b) => (b.onclick = () => pindahTab(b.dataset.tab)));
@@ -427,6 +522,12 @@ window.addEventListener("resize", () => {
   pasSkala($("pratinjau-wrap"), $("pratinjau"));
   if (!$("modal").classList.contains("hidden")) pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
 });
+
+if (!ADA_API) {
+  $("btn-hasil-pdf").classList.add("hidden");
+  $("modal-pdf").classList.add("hidden");
+  $("f-pdf-publik").closest(".field").classList.add("hidden");
+}
 
 if (DEMO) {
   $("banner-demo").classList.remove("hidden");

@@ -1,0 +1,177 @@
+// Layanan kecil e-Surat YHASB untuk menyimpan PDF surat di Railway Bucket.
+//
+//   PUT  /pdf/:id          (admin)  unggah PDF surat  -> surat/<id>.pdf
+//   GET  /pdf/:id/link     (admin)  link unduh sementara untuk arsip
+//   GET  /lihat/:id        (publik) buka PDF dari halaman verifikasi,
+//                                   hanya jika verifikasi/<id>.pdfPublik == true
+//                                   dan surat belum dicabut
+//
+// Admin = token Firebase Auth (login Google) dengan email di ADMIN_EMAILS.
+// Kunci bucket hanya ada di server ini, tidak pernah dikirim ke browser.
+
+import http from "node:http";
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+const env = (k, d) => process.env[k] ?? d;
+const PORT = Number(env("PORT", 8080));
+const PROJECT_ID = env("FIREBASE_PROJECT_ID", "surat-yhasb");
+const FIREBASE_API_KEY = env("FIREBASE_API_KEY", "");
+const ADMIN_EMAILS = env("ADMIN_EMAILS", "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+const ORIGINS = env("ALLOWED_ORIGINS", "https://surat.ibnuaqileducationcenter.id").split(",").map((s) => s.trim());
+const BATAS_UKURAN = Number(env("MAX_PDF_MB", 15)) * 1024 * 1024;
+const BUCKET = env("BUCKET");
+
+const s3 = new S3Client({
+  endpoint: env("ENDPOINT"),
+  region: env("REGION", "auto"),
+  forcePathStyle: env("URL_STYLE", "virtual-hosted") === "path",
+  credentials: { accessKeyId: env("ACCESS_KEY_ID", ""), secretAccessKey: env("SECRET_ACCESS_KEY", "") },
+});
+
+const JWKS = createRemoteJWKSet(
+  new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
+);
+
+const POLA_ID = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+const kunci = (id) => `surat/${id}.pdf`;
+
+class Galat extends Error {
+  constructor(status, pesan) { super(pesan); this.status = status; }
+}
+
+async function cekAdmin(req) {
+  const m = /^Bearer (.+)$/.exec(req.headers.authorization || "");
+  if (!m) throw new Galat(401, "Perlu login");
+  let p;
+  try {
+    ({ payload: p } = await jwtVerify(m[1], JWKS, {
+      issuer: `https://securetoken.google.com/${PROJECT_ID}`,
+      audience: PROJECT_ID,
+    }));
+  } catch {
+    throw new Galat(401, "Token tidak valid");
+  }
+  const email = String(p.email || "").toLowerCase();
+  if (!p.email_verified || !ADMIN_EMAILS.includes(email)) throw new Galat(403, "Bukan admin");
+  return email;
+}
+
+async function bacaVerifikasi(id) {
+  const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/verifikasi/${id}` +
+    (FIREBASE_API_KEY ? `?key=${encodeURIComponent(FIREBASE_API_KEY)}` : "");
+  const r = await fetch(url);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Galat(502, "Gagal membaca data verifikasi");
+  const f = (await r.json()).fields || {};
+  return { pdfPublik: f.pdfPublik?.booleanValue === true, status: f.status?.stringValue || "" };
+}
+
+async function bacaBody(req) {
+  const potong = [];
+  let total = 0;
+  for await (const c of req) {
+    total += c.length;
+    if (total > BATAS_UKURAN) throw new Galat(413, "File terlalu besar");
+    potong.push(c);
+  }
+  return Buffer.concat(potong);
+}
+
+const linkUnduh = (id, detik) =>
+  getSignedUrl(s3, new GetObjectCommand({
+    Bucket: BUCKET,
+    Key: kunci(id),
+    ResponseContentType: "application/pdf",
+    ResponseContentDisposition: `inline; filename="surat-${id}.pdf"`,
+  }), { expiresIn: detik });
+
+async function adaFile(id) {
+  try {
+    await s3.send(new HeadObjectCommand({ Bucket: BUCKET, Key: kunci(id) }));
+    return true;
+  } catch (e) {
+    if (e?.$metadata?.httpStatusCode === 404 || e?.name === "NotFound") return false;
+    throw e;
+  }
+}
+
+function cors(req, res) {
+  const o = req.headers.origin;
+  if (o && (ORIGINS.includes(o) || ORIGINS.includes("*"))) {
+    res.setHeader("Access-Control-Allow-Origin", o);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Methods", "GET, PUT, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    res.setHeader("Access-Control-Max-Age", "86400");
+  }
+}
+
+const json = (res, status, obj) => {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(obj));
+};
+
+function halaman(res, status, judul, pesan) {
+  res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
+  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${judul}</title><body style="font-family:system-ui,sans-serif;max-width:480px;margin:15vh auto;padding:0 20px;text-align:center;color:#333">
+<h2>${judul}</h2><p>${pesan}</p></body>`);
+}
+
+const server = http.createServer(async (req, res) => {
+  cors(req, res);
+  if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
+
+  const url = new URL(req.url, "http://x");
+  const bagian = url.pathname.split("/").filter(Boolean);
+
+  try {
+    if (url.pathname === "/" || url.pathname === "/health") return json(res, 200, { ok: true });
+
+    // PUT /pdf/:id
+    if (req.method === "PUT" && bagian[0] === "pdf" && bagian.length === 2) {
+      const id = bagian[1];
+      if (!POLA_ID.test(id)) throw new Galat(400, "ID tidak valid");
+      const email = await cekAdmin(req);
+      const isi = await bacaBody(req);
+      if (isi.subarray(0, 5).toString() !== "%PDF-") throw new Galat(400, "Bukan file PDF");
+      await s3.send(new PutObjectCommand({
+        Bucket: BUCKET, Key: kunci(id), Body: isi, ContentType: "application/pdf",
+        Metadata: { diunggaholeh: email },
+      }));
+      return json(res, 200, { ok: true, ukuran: isi.length });
+    }
+
+    // GET /pdf/:id/link
+    if (req.method === "GET" && bagian[0] === "pdf" && bagian[2] === "link" && bagian.length === 3) {
+      const id = bagian[1];
+      if (!POLA_ID.test(id)) throw new Galat(400, "ID tidak valid");
+      await cekAdmin(req);
+      if (!(await adaFile(id))) throw new Galat(404, "PDF belum tersimpan");
+      return json(res, 200, { url: await linkUnduh(id, 600) });
+    }
+
+    // GET /lihat/:id (publik)
+    if (req.method === "GET" && bagian[0] === "lihat" && bagian.length === 2) {
+      const id = String(bagian[1]).toUpperCase();
+      if (!POLA_ID.test(id)) return halaman(res, 400, "Kode tidak valid", "Format kode verifikasi tidak dikenali.");
+      const v = await bacaVerifikasi(id);
+      if (!v) return halaman(res, 404, "Surat tidak terdaftar", "Kode ini tidak ada dalam arsip resmi.");
+      if (v.status === "dicabut") return halaman(res, 410, "Surat sudah dicabut", "Salinan surat ini tidak ditampilkan lagi.");
+      if (!v.pdfPublik) return halaman(res, 403, "Salinan tidak ditampilkan", "Salinan surat ini tidak dibuka untuk umum. Data keasliannya tetap bisa dilihat di halaman verifikasi.");
+      if (!(await adaFile(id))) return halaman(res, 404, "Salinan belum tersedia", "PDF surat ini belum tersimpan.");
+      res.writeHead(302, { Location: await linkUnduh(id, 300), "Cache-Control": "no-store" });
+      return res.end();
+    }
+
+    json(res, 404, { error: "Tidak ditemukan" });
+  } catch (e) {
+    const status = e instanceof Galat ? e.status : 500;
+    if (status === 500) console.error(e);
+    json(res, status, { error: e instanceof Galat ? e.message : "Kesalahan server" });
+  }
+});
+
+server.listen(PORT, () => console.log(`e-Surat server di port ${PORT}`));
