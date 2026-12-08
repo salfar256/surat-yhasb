@@ -20,7 +20,7 @@ export const firebaseConfig = {
 // 2) Email Google yang boleh login dan membuat surat.
 //    Email yang sama juga harus ditulis di firestore.rules.
 export const ADMIN_EMAILS = [
-  "GANTI_EMAIL_ANDA@gmail.com",
+  "adminsurat256@gmail.com",
 ];
 
 // 3) Alamat halaman verifikasi (tujuan QR).

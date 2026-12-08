@@ -9,12 +9,15 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Admin = email terdaftar di bawah, login lewat Google (email terverifikasi)
+    // atau lewat email/password yang dibuat oleh pemilik di Firebase Console.
     function isAdmin() {
       return request.auth != null
-        && request.auth.token.email_verified == true
         && request.auth.token.email in [
-          'GANTI_EMAIL_ANDA@gmail.com'
-        ];
+          'adminsurat256@gmail.com'
+        ]
+        && (request.auth.token.email_verified == true
+            || request.auth.token.firebase.sign_in_provider == 'password');
     }
 
     // Data lengkap surat: hanya admin.

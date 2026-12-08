@@ -19,7 +19,13 @@
   <section id="v-login" class="login hidden">
     <h2>e-Surat YHASB</h2>
     <p>Aplikasi pembuatan surat dan QR tanda tangan<br>Yayasan Haji Agus Salim Bogor</p>
-    <button id="btn-login" class="btn besar">Masuk dengan Google</button>
+    <form id="form-login" class="form-login">
+      <input type="email" id="login-email" placeholder="Email" autocomplete="username" required>
+      <input type="password" id="login-pass" placeholder="Password" autocomplete="current-password" required>
+      <button class="btn besar" type="submit">Masuk</button>
+    </form>
+    <div class="sub" style="margin:10px 0">atau</div>
+    <button id="btn-login" class="btn besar sekunder">Masuk dengan Google</button>
     <div id="login-error" class="pesan-error"></div>
   </section>
 

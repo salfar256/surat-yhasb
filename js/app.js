@@ -491,6 +491,17 @@ async function mulaiFirebase() {
       $("login-error").textContent = "Gagal masuk: " + (e.code || e.message);
     }
   };
+  $("form-login").onsubmit = async (ev) => {
+    ev.preventDefault();
+    $("login-error").textContent = "";
+    try {
+      await au.signInWithEmailAndPassword(auth, $("login-email").value.trim(), $("login-pass").value);
+      $("login-pass").value = "";
+    } catch (e) {
+      const salah = ["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found", "auth/invalid-email"];
+      $("login-error").textContent = salah.includes(e.code) ? "Email atau password salah." : "Gagal masuk: " + (e.code || e.message);
+    }
+  };
   $("btn-logout").onclick = () => au.signOut(auth);
 
   au.onAuthStateChanged(auth, async (user) => {

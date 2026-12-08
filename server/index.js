@@ -54,7 +54,8 @@ async function cekAdmin(req) {
     throw new Galat(401, "Token tidak valid");
   }
   const email = String(p.email || "").toLowerCase();
-  if (!p.email_verified || !ADMIN_EMAILS.includes(email)) throw new Galat(403, "Bukan admin");
+  const lewatPassword = p.firebase?.sign_in_provider === "password";
+  if (!ADMIN_EMAILS.includes(email) || !(p.email_verified || lewatPassword)) throw new Galat(403, "Bukan admin");
   return email;
 }
 
