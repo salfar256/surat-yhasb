@@ -29,7 +29,7 @@ export const VERIFY_URL = "https://surat.ibnuaqileducationcenter.id/verifikasi/"
 
 // 4) Alamat layanan penyimpanan PDF di Railway (tanpa garis miring di akhir).
 //    Kosongkan ("") jika PDF tidak ingin disimpan.
-export const API_URL = "GANTI_API_URL";
+export const API_URL = "https://surat-api-production-904cd7c0.up.railway.app";
 
 // 5) Kode yayasan di nomor surat: 001/YHASB/SMA/XII/2026
 export const KODE_YAYASAN = "YHASB";
