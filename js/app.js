@@ -1,7 +1,7 @@
 import { firebaseConfig, ADMIN_EMAILS, KODE_YAYASAN, API_URL } from "./config.js";
 import { UNITS, getUnit } from "./units.js";
 import { TEMPLATES, getTemplate, perihalDari } from "./templates.js";
-import { renderSurat, verifyLink, cekSemuaAset } from "./render.js";
+import { renderSurat, verifyLink, cekSemuaAset, adaLampiran } from "./render.js";
 import { hariIni, idAcak, formatNomor, tahunDari, tglIndo } from "./util.js";
 
 const FB_VER = "10.12.2";
@@ -36,18 +36,106 @@ function el(tag, attrs = {}, ...anak) {
 
 // Skala pratinjau A4 agar muat di layar
 function pasSkala(wadah, isi) {
-  const surat = isi.querySelector(".surat");
-  if (!surat) return;
+  const lembar = [...isi.querySelectorAll(".surat")];
+  if (!lembar.length) return;
   const lebar = wadah.clientWidth - 24;
-  const asli = surat.offsetWidth;
+  const asli = lembar[0].offsetWidth;
   const s = Math.min(1, lebar / asli);
+  const tinggi = lembar.reduce((a, e, i) => a + e.offsetHeight + (i ? 16 : 0), 0);
   isi.style.transform = `scale(${s})`;
-  isi.style.height = `${surat.offsetHeight * s}px`;
+  isi.style.height = `${tinggi * s}px`;
   isi.style.width = `${asli}px`;
 }
 
-function cetak(surat) {
-  $("cetak").innerHTML = renderSurat(surat);
+// ---------------------------------------------------------------- LAMPIRAN GAMBAR
+let gambarDraf = []; // [{ blob, url, ket }]
+const cacheGambar = {}; // id surat -> [url]
+
+// Perkecil foto di browser: sisi terpanjang 1600 px, JPEG.
+async function kompresGambar(file) {
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * s);
+  c.height = Math.round(bmp.height * s);
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82));
+}
+
+function gambarDaftar() {
+  const w = $("lamp-daftar");
+  w.innerHTML = "";
+  gambarDraf.forEach((g, i) => {
+    const ket = el("input", { placeholder: "Keterangan gambar (opsional)", value: g.ket || "" });
+    ket.addEventListener("input", () => { g.ket = ket.value; segarkan(); });
+    w.append(el("div", { class: "gambar-item" },
+      el("img", { src: g.url, alt: "" }), ket,
+      el("button", { type: "button", title: "Hapus", onclick: () => {
+        URL.revokeObjectURL(g.url); gambarDraf.splice(i, 1); gambarDaftar(); segarkan();
+      } }, "×")));
+  });
+}
+
+async function tambahGambar(files) {
+  for (const f of files) {
+    if (gambarDraf.length >= 6) { toast("Maksimal 6 gambar"); break; }
+    try {
+      const blob = await kompresGambar(f);
+      gambarDraf.push({ blob, url: URL.createObjectURL(blob), ket: "" });
+    } catch (e) {
+      toast("Gagal membaca " + f.name);
+    }
+  }
+  $("lamp-file").value = "";
+  gambarDaftar();
+  segarkan();
+}
+
+function resetLampiran() {
+  // URL gambar tidak dicabut: masih dipakai surat yang baru terbit (cetak ulang).
+  gambarDraf = [];
+  $("lamp-judul").value = "";
+  $("lamp-tabel").value = "";
+  $("lampiran-form").open = false;
+  gambarDaftar();
+}
+
+async function unggahGambar(id) {
+  const token = await tokenAdmin();
+  for (let i = 0; i < gambarDraf.length; i++) {
+    const r = await fetch(`${API_URL}/lampiran/${encodeURIComponent(id)}/${i + 1}`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "image/jpeg" },
+      body: gambarDraf[i].blob,
+    });
+    if (!r.ok) throw new Error("Gagal mengunggah gambar lampiran " + (i + 1));
+  }
+}
+
+// Ambil gambar lampiran surat yang sudah terbit (khusus admin).
+async function muatGambar(s) {
+  const daftar = s.lampiranHal?.gambar || [];
+  if (!daftar.length || !ADA_API || DEMO) return [];
+  if (cacheGambar[s.id]) return cacheGambar[s.id];
+  const token = await tokenAdmin();
+  const urls = await Promise.all(daftar.map(async (g, i) => {
+    const r = await fetch(`${API_URL}/lampiran/${encodeURIComponent(s.id)}/${g.n || i + 1}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return r.ok ? URL.createObjectURL(await r.blob()) : null;
+  }));
+  cacheGambar[s.id] = urls;
+  return urls;
+}
+
+async function cetak(surat) {
+  const urls = surat._gambar || (await muatGambar(surat).catch(() => []));
+  $("cetak").innerHTML = renderSurat(surat, urls);
+  await Promise.all([...$("cetak").querySelectorAll("img")].map((i) =>
+    i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; })));
   document.title = `${surat.nomor.replace(/\//g, "-")} ${getTemplate(surat.template).nama}`;
   setTimeout(() => {
     window.print();
@@ -71,11 +159,11 @@ function muatSkrip(src) {
 async function buatPdf(surat) {
   await muatSkrip("https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js");
   const wadah = $("pdf-kerja");
-  wadah.innerHTML = renderSurat(surat);
-  const lembar = wadah.querySelector(".surat");
+  wadah.innerHTML = `<div class="pdf-isi">${renderSurat(surat, surat._gambar || [])}</div>`;
+  const isiPdf = wadah.firstElementChild;
   await document.fonts?.ready;
   // Sedikit di bawah 297mm agar tidak muncul halaman kosong karena pembulatan.
-  lembar.style.minHeight = "296mm";
+  for (const l of wadah.querySelectorAll(".surat")) l.style.minHeight = "296mm";
   // html2canvas kurang akurat menggambar SVG langsung: ubah QR menjadi <img>.
   for (const svg of wadah.querySelectorAll("svg")) {
     const r = svg.getBoundingClientRect();
@@ -97,7 +185,7 @@ async function buatPdf(surat) {
       html2canvas: { scale: 2, useCORS: true, backgroundColor: "#fff", scrollX: 0, scrollY: 0 },
       jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
       pagebreak: { mode: ["css", "legacy"] },
-    }).from(lembar).outputPdf("blob");
+    }).from(isiPdf).outputPdf("blob");
   } finally {
     wadah.innerHTML = "";
   }
@@ -237,6 +325,11 @@ function suratDariForm(id = "XXXX-XXXX-XXXX", nomor = null) {
     },
     mode_ttd: $("f-mode").value,
     pdfPublik: $("f-pdf-publik").checked,
+    lampiranHal: {
+      judul: $("lamp-judul").value.trim(),
+      tabel: $("lamp-tabel").value,
+      gambar: gambarDraf.map((g, i) => ({ n: i + 1, ket: (g.ket || "").trim() })),
+    },
     status: "berlaku",
   };
 }
@@ -245,7 +338,7 @@ let _jeda;
 function segarkan() {
   clearTimeout(_jeda);
   _jeda = setTimeout(() => {
-    $("pratinjau").innerHTML = renderSurat(suratDariForm());
+    $("pratinjau").innerHTML = renderSurat(suratDariForm(), gambarDraf.map((g) => g.url));
     pasSkala($("pratinjau-wrap"), $("pratinjau"));
   }, 120);
 }
@@ -317,15 +410,29 @@ async function terbitkan() {
       });
     });
 
-    suratAktif = { ...draf, id, nomor };
+    const urlGambar = gambarDraf.map((g) => g.url);
+    suratAktif = { ...draf, id, nomor, _gambar: urlGambar };
+    if (urlGambar.length) cacheGambar[id] = urlGambar;
     $("hasil-nomor").textContent = nomor;
     $("hasil-id").textContent = `Kode verifikasi: ${id}`;
     $("form-panel").classList.add("hidden");
     $("hasil-panel").classList.remove("hidden");
-    $("pratinjau").innerHTML = renderSurat(suratAktif);
+    $("pratinjau").innerHTML = renderSurat(suratAktif, urlGambar);
     pasSkala($("pratinjau-wrap"), $("pratinjau"));
     $("f-urut").value = "";
     toast("Surat tersimpan");
+
+    if (gambarDraf.length) {
+      btn.textContent = "Mengunggah lampiran…";
+      try {
+        if (!ADA_API) throw new Error("API_URL belum diatur");
+        await unggahGambar(id);
+      } catch (e) {
+        console.error(e);
+        alert("Surat tersimpan, tetapi gambar lampiran gagal diunggah: " + (e.message || e) +
+          "\n\nCetak surat sekarang dari halaman ini agar lampiran ikut tercetak.");
+      }
+    }
 
     if (ADA_API) {
       $("hasil-pdf").textContent = "Menyimpan PDF ke arsip…";
@@ -351,6 +458,7 @@ function suratBaru() {
   $("hasil-panel").classList.add("hidden");
   $("hasil-pdf").textContent = "";
   $("form-panel").classList.remove("hidden");
+  resetLampiran();
   bangunField();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -405,9 +513,16 @@ function bukaModal(s) {
   suratAktif = s;
   $("modal-judul").textContent = `${s.nomor} · ${s.jenis}`;
   $("modal-cabut").classList.toggle("hidden", s.status === "dicabut");
-  $("modal-isi").innerHTML = renderSurat(s);
+  $("modal-isi").innerHTML = renderSurat(s, cacheGambar[s.id] || []);
   $("modal").classList.remove("hidden");
   pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
+  if ((s.lampiranHal?.gambar || []).length && !cacheGambar[s.id]) {
+    muatGambar(s).then((urls) => {
+      if (suratAktif !== s) return;
+      $("modal-isi").innerHTML = renderSurat(s, urls);
+      pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
+    }).catch(() => {});
+  }
 }
 
 async function cabut() {
@@ -535,3 +650,6 @@ if (DEMO) {
     alert("Gagal memuat Firebase: " + e.message);
   });
 }
+
+$("lamp-file").addEventListener("change", (e) => tambahGambar([...e.target.files]));
+["lamp-judul", "lamp-tabel"].forEach((id) => $(id).addEventListener("input", segarkan));

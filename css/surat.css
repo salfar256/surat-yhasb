@@ -102,3 +102,15 @@
 
 .surat ol.agenda { margin: 0 0 8pt 1.2em; padding-left: 1.4em; }
 .surat ol.agenda li { margin-bottom: 2pt; }
+
+/* HALAMAN LAMPIRAN */
+.surat.lampiran-hal { page-break-before: always; break-before: page; }
+.lampiran-kepala { margin: 0 0 14pt auto; border-collapse: collapse; font-size: 11pt; }
+.lampiran-kepala td { padding: 0 4pt 0 0; vertical-align: top; }
+.lampiran-judul { text-align: center; font-weight: bold; font-size: 12.5pt; margin: 0 0 10pt; text-transform: uppercase; }
+.lampiran-tabel th { background: #e8f0ea; }
+.lampiran-gambar { margin: 0 0 12pt; text-align: center; page-break-inside: avoid; break-inside: avoid; }
+.lampiran-gambar img { max-width: 100%; max-height: 200mm; object-fit: contain; border: 1px solid #ddd; }
+.lampiran-gambar figcaption { font-size: 10.5pt; margin-top: 4pt; font-style: italic; }
+.lampiran-kosong { padding: 30mm 0; border: 1px dashed #aaa; color: #888; font-size: 10pt; }
+.pratinjau-skala .surat + .surat { margin-top: 16px; }

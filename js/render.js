@@ -100,7 +100,60 @@ function blokTtd(s, unit, qr) {
 }
 
 // s = { id, template, unit, nomor, tanggal, data, ttd:{nama,jabatan,nip}, mode_ttd, status }
-export function renderSurat(s) {
+// ---------- Halaman lampiran ----------
+export function adaLampiran(s) {
+  const l = s.lampiranHal || {};
+  return Boolean(String(l.tabel || "").trim() || (l.gambar || []).length);
+}
+
+// Teks tempelan Excel/Sheets (dipisah TAB) atau "|" -> baris & kolom
+function uraiTabel(teks) {
+  const baris = String(teks || "").split(/\r?\n/).map((b) => b.replace(/\s+$/, "")).filter((b) => b.trim());
+  if (!baris.length) return [];
+  const pisah = baris.some((b) => b.includes("\t")) ? "\t" : "|";
+  return baris.map((b) => b.split(pisah).map((c) => c.trim()));
+}
+
+function renderLampiran(s, urlGambar = []) {
+  const t = getTemplate(s.template);
+  const l = s.lampiranHal || {};
+  const rows = uraiTabel(l.tabel);
+  let tabelHtml = "";
+  if (rows.length) {
+    const n = Math.max(...rows.map((r) => r.length));
+    const [kepala, ...isi] = rows;
+    const sel = (r) => Array.from({ length: n }, (_, i) => r[i] ?? "");
+    tabelHtml = `<table class="daftar lampiran-tabel">
+      <tr>${sel(kepala).map((c) => `<th>${esc(c)}</th>`).join("")}</tr>
+      ${isi.map((r) => `<tr>${sel(r).map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}
+    </table>`;
+  }
+  const gambarHtml = (l.gambar || []).map((g, i) => {
+    const url = urlGambar[(g.n || i + 1) - 1];
+    return `<figure class="lampiran-gambar">
+      ${url ? `<img src="${url}" alt="">` : `<div class="lampiran-kosong">Memuat gambar…</div>`}
+      ${g.ket ? `<figcaption>${esc(g.ket)}</figcaption>` : ""}
+    </figure>`;
+  }).join("");
+  return `
+  <article class="surat lampiran-hal ${s.status === "dicabut" ? "dicabut" : ""}">
+    <table class="lampiran-kepala">
+      <tr><td colspan="3"><b>Lampiran Surat</b></td></tr>
+      <tr><td>Nomor</td><td>:</td><td>${esc(s.nomor)}</td></tr>
+      <tr><td>Tanggal</td><td>:</td><td>${esc(tglIndo(s.tanggal))}</td></tr>
+      <tr><td>Perihal</td><td>:</td><td>${esc(perihalDari(t, s.data || {}))}</td></tr>
+    </table>
+    ${l.judul ? `<div class="lampiran-judul">${esc(l.judul)}</div>` : ""}
+    ${tabelHtml}
+    ${gambarHtml}
+    <footer class="kaki">
+      Lampiran surat dengan kode verifikasi <b>${esc(s.id)}</b> ·
+      <b>${esc(VERIFY_URL.replace(/^https?:\/\//, ""))}</b>
+    </footer>
+  </article>`;
+}
+
+export function renderSurat(s, urlGambar = []) {
   const t = getTemplate(s.template);
   const unit = getUnit(s.unit);
   const d = s.data || {};
@@ -117,7 +170,7 @@ export function renderSurat(s) {
     kepala = `
       <table class="kepala-formal">
         <tr><td class="k">Nomor</td><td class="t">:</td><td>${esc(s.nomor)}</td></tr>
-        <tr><td class="k">Lampiran</td><td class="t">:</td><td>${esc(d.lampiran || "-")}</td></tr>
+        <tr><td class="k">Lampiran</td><td class="t">:</td><td>${esc(d.lampiran || (adaLampiran(s) ? "1 (satu) berkas" : "-"))}</td></tr>
         <tr><td class="k">Perihal</td><td class="t">:</td><td><b>${esc(perihalDari(t, d))}</b></td></tr>
       </table>
       <div class="kepada">
@@ -143,5 +196,5 @@ export function renderSurat(s) {
       <b>${esc(VERIFY_URL.replace(/^https?:\/\//, ""))}</b> dengan kode <b>${esc(s.id)}</b>.
       Pastikan isi yang tampil sama dengan surat ini.
     </footer>
-  </article>`;
+  </article>${adaLampiran(s) ? renderLampiran(s, urlGambar) : ""}`;
 }

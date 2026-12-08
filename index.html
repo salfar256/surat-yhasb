@@ -73,6 +73,24 @@
             <h3>2. Isi surat</h3>
             <div id="f-fields"></div>
 
+            <details class="lampiran-form" id="lampiran-form">
+              <summary>📎 Lampiran (halaman tambahan, opsional)</summary>
+              <div class="field">
+                <label>Judul lampiran</label>
+                <input type="text" id="lamp-judul" placeholder="Daftar Peserta Kegiatan">
+              </div>
+              <div class="field">
+                <label>Tabel</label>
+                <div class="sub">Salin sel dari Excel/Google Sheets lalu tempel di sini. Baris pertama menjadi judul kolom. Bisa juga diketik dengan pemisah <b>|</b>, contoh: <code>No | Nama | Kelas</code></div>
+                <textarea id="lamp-tabel" rows="5" placeholder="No&#9;Nama&#9;Kelas&#10;1&#9;Ahmad&#9;X-A"></textarea>
+              </div>
+              <div class="field">
+                <label>Foto / scan dokumen (maks. 6)</label>
+                <input type="file" id="lamp-file" accept="image/*" multiple>
+                <div class="gambar-daftar" id="lamp-daftar"></div>
+              </div>
+            </details>
+
             <hr class="pemisah">
             <h3>3. Penandatangan</h3>
             <div class="field">
