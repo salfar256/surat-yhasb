@@ -116,6 +116,7 @@
         ["Diterbitkan oleh", v.unit],
         ["Tanggal surat", tglIndo(v.tanggal)],
         ["Penandatangan", `${v.penandatangan}${v.jabatan ? ` (${v.jabatan})` : ""}`],
+        ...(v.penandatanganLain || []).map((o, i) => [`Penandatangan ${i + 2}`, `${o.nama}${o.jabatan ? ` (${o.jabatan})` : ""}`]),
         ["Kode verifikasi", `<span class="kode">${esc(id)}</span>`],
       ];
       return `<table>${baris

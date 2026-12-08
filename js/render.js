@@ -93,21 +93,50 @@ function gambarTtd(jenis, g, url) {
     : `<div class="ttd-img ttd-${jenis} ttd-memuat" style="${gaya}"></div>`;
 }
 
+// Satu kolom penandatangan. atas = baris pembuka (kota & tanggal, atau "Mengetahui,").
+function kolomTtd(o, atas, isiRuang, kelas = "") {
+  return `
+    <div class="ttd ${kelas}">
+      ${atas.map((b) => `<div>${b ? esc(b) : "&nbsp;"}</div>`).join("")}
+      <div>${esc(o.jabatan)},</div>
+      <div class="ttd-ruang">${isiRuang}</div>
+      <div class="ttd-nama">${esc(o.nama)}</div>
+      ${o.nip ? `<div>${esc(o.nip)}</div>` : ""}
+    </div>`;
+}
+
+// urlTtd = { ttd, stempel, ttd2, stempel2, ttd3, stempel3 }
 function blokTtd(s, unit, qr, urlTtd = {}) {
   const tg = s.ttdGambar || {};
-  const adaGambar = Boolean(tg.ttd || tg.stempel);
-  // QR pindah ke kiri bila ada tanda tangan basah atau gambar tanda tangan/stempel.
-  const qrKiri = s.mode_ttd === "basah" || adaGambar;
-  return `
+  const lain = (s.ttdLain || []).filter((o) => o && (o.nama || o.jabatan));
+  const qrDiRuang = s.mode_ttd !== "basah" && !(tg.ttd || tg.stempel);
+  const qrBlok = `<div class="qr">${qr}</div><div class="qr-ket">Pindai untuk<br>cek keaslian</div>`;
+  const ruangUtama = (qrDiRuang ? `<div class="qr">${qr}</div>` : "") +
+    gambarTtd("ttd", tg.ttd, urlTtd.ttd) + gambarTtd("stempel", tg.stempel, urlTtd.stempel);
+  const tanggal = `${unit.kota}, ${tglIndo(s.tanggal)}`;
+
+  if (!lain.length) {
+    return `
   <div class="ttd-wrap">
-    <div class="ttd-qr-kiri">${qrKiri ? `<div class="qr">${qr}</div><div class="qr-ket">Pindai untuk<br>cek keaslian</div>` : ""}</div>
-    <div class="ttd">
-      <div>${esc(unit.kota)}, ${tglIndo(s.tanggal)}</div>
-      <div>${esc(s.ttd.jabatan)},</div>
-      <div class="ttd-ruang">${qrKiri ? "" : `<div class="qr">${qr}</div>`}${gambarTtd("ttd", tg.ttd, urlTtd.ttd)}${gambarTtd("stempel", tg.stempel, urlTtd.stempel)}</div>
-      <div class="ttd-nama">${esc(s.ttd.nama)}</div>
-      ${s.ttd.nip ? `<div>${esc(s.ttd.nip)}</div>` : ""}
+    <div class="ttd-qr-kiri">${qrDiRuang ? "" : qrBlok}</div>
+    ${kolomTtd(s.ttd, [tanggal], ruangUtama)}
+  </div>`;
+  }
+  const ruangLain = (o, i) => gambarTtd("ttd", o.gambar?.ttd, urlTtd["ttd" + (i + 2)]) +
+    gambarTtd("stempel", o.gambar?.stempel, urlTtd["stempel" + (i + 2)]);
+  const [kedua, ketiga] = lain;
+  const i2 = s.ttdLain.indexOf(kedua), i3 = ketiga ? s.ttdLain.indexOf(ketiga) : -1;
+  return `
+  <div class="ttd-wrap ttd-banyak">
+    <div class="ttd-baris">
+      ${kolomTtd(kedua, [kedua.label || ""], ruangLain(kedua, i2), "ttd-kiri")}
+      ${kolomTtd(s.ttd, [tanggal], ruangUtama)}
     </div>
+    ${ketiga || !qrDiRuang ? `<div class="ttd-baris ttd-bawah">
+      <div class="ttd-qr-bawah">${qrDiRuang ? "" : qrBlok}</div>
+      ${ketiga ? kolomTtd(ketiga, [ketiga.label || ""], ruangLain(ketiga, i3), "ttd-tengah") : ""}
+      <div class="ttd-qr-bawah"></div>
+    </div>` : ""}
   </div>`;
 }
 

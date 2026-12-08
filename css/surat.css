@@ -70,6 +70,14 @@
 .ttd-img { position: absolute; transform: translateY(-50%); height: auto; max-width: none; pointer-events: none; }
 .ttd-ttd { z-index: 1; }
 .ttd-stempel { z-index: 2; opacity: .92; }
+.ttd-banyak { display: block; }
+.ttd-baris { display: flex; justify-content: space-between; align-items: flex-start; }
+.ttd-banyak .ttd { width: 64mm; }
+.ttd-bawah { margin-top: 1mm; align-items: flex-end; }
+.ttd-banyak .ttd-ruang { height: 24mm; }
+.ttd-banyak { margin-top: 8pt; }
+.ttd-qr-bawah { width: 30mm; text-align: center; font-size: 8pt; }
+.ttd-qr-bawah .qr svg { width: 22mm; height: 22mm; margin: 0 auto 2pt; }
 .ttd-memuat { aspect-ratio: 2 / 1; border: 1px dashed #bbb; }
 .ttd-stempel.ttd-memuat { aspect-ratio: 1; border-radius: 50%; }
 .ttd-nama { font-weight: bold; text-decoration: underline; }

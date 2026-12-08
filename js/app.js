@@ -1,7 +1,7 @@
 import { firebaseConfig, ADMIN_EMAILS, KODE_YAYASAN, API_URL } from "./config.js";
 import { UNITS, getUnit } from "./units.js";
 import { TEMPLATES, getTemplate, perihalDari } from "./templates.js";
-import { renderSurat, verifyLink, cekSemuaAset, adaLampiran } from "./render.js";
+import { renderSurat, verifyLink, cekSemuaAset, adaLampiran, jabatanLengkap } from "./render.js";
 import { hariIni, idAcak, formatNomor, tahunDari, tglIndo } from "./util.js";
 
 const FB_VER = "10.12.2";
@@ -134,23 +134,25 @@ async function muatGambar(s) {
 }
 
 // ---------------------------------------------------------------- TANDA TANGAN & STEMPEL
+// Gambar disimpan per orang (kunci = nama), beserta ukuran & posisinya, di bucket Railway.
 const JENIS_TTD = [
   { k: "ttd", nama: "Tanda tangan", awal: { lebar: 40, x: 4, y: 0 } },
   { k: "stempel", nama: "Stempel", awal: { lebar: 30, x: -16, y: 2 } },
 ];
-const asetUnit = {}; // kode unit -> { ttd: {blob,url}|null, stempel: ... }
-const cacheTtd = {}; // id surat -> { ttd: url, stempel: url }
-let ttdUnitAktif = null;
+const MAKS_TTD_LAIN = 2;
+const asetOrang = {}; // kunci -> { ttd: {blob,url}|null, stempel: ..., posisi: {ttd:{pakai,lebar,x,y}, stempel:...} }
+const memuatAset = {}; // kunci -> Promise
+const cacheTtd = {}; // id surat -> { ttd, stempel, ttd2, ... } url
+let ttdLain = []; // [{ label, nama, jabatan, nip }]
 
-function posisiTtd(unit) {
-  let simpan = {};
-  try { simpan = JSON.parse(localStorage.getItem("ttdPos-" + unit) || "{}"); } catch {}
+const kunciOrang = (nama) => String(nama || "").toLowerCase().normalize("NFKD")
+  .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+
+function posisiAwal(simpan = {}) {
   const hasil = {};
   for (const j of JENIS_TTD) hasil[j.k] = { pakai: true, ...j.awal, ...(simpan[j.k] || {}) };
   return hasil;
 }
-let ttdPos = posisiTtd(UNITS[0].kode);
-const simpanPosisi = () => localStorage.setItem("ttdPos-" + $("f-unit").value, JSON.stringify(ttdPos));
 
 // Rapikan gambar: perkecil, hapus latar putih bila tidak transparan, potong tepi kosong.
 async function prosesPng(file) {
@@ -184,127 +186,248 @@ async function prosesPng(file) {
   return { blob: await new Promise((ok) => o.toBlob(ok, "image/png")), dihapusLatar: !transparan };
 }
 
-async function muatAsetUnit(unit) {
-  if (asetUnit[unit]) return asetUnit[unit];
-  const hasil = { ttd: null, stempel: null };
-  if (ADA_API && !DEMO && fb?.auth?.currentUser) {
-    const token = await tokenAdmin();
-    await Promise.all(JENIS_TTD.map(async (j) => {
-      const r = await fetch(`${API_URL}/aset/${unit}/${j.k}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
-      if (r?.ok) { const blob = await r.blob(); hasil[j.k] = { blob, url: URL.createObjectURL(blob) }; }
-    }));
-  }
-  return (asetUnit[unit] = hasil);
+const bisaApi = () => ADA_API && !DEMO && fb?.auth?.currentUser;
+
+async function ambilAset(pemilik, jenis, token) {
+  const r = await fetch(`${API_URL}/aset/${pemilik}/${jenis}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+  return r?.ok ? r.blob() : null;
 }
 
-async function gantiUnitTtd() {
-  const unit = $("f-unit").value;
-  ttdUnitAktif = unit;
-  ttdPos = posisiTtd(unit);
-  bangunAsetTtd();
-  await muatAsetUnit(unit).catch(() => {});
-  if (ttdUnitAktif === unit) { bangunAsetTtd(); segarkan(); }
+async function kirimAset(pemilik, jenis, body, tipe) {
+  const r = await fetch(`${API_URL}/aset/${pemilik}/${jenis}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${await tokenAdmin()}`, "Content-Type": tipe },
+    body,
+  });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
 }
 
-function ttdUrlDraf() {
-  const a = asetUnit[$("f-unit").value] || {};
-  return { ttd: a.ttd?.url, stempel: a.stempel?.url };
+// Muat gambar & posisi seseorang. unitLama: pindahkan gambar yang dulu tersimpan per unit.
+function muatAsetOrang(kunci, unitLama) {
+  if (!kunci) return Promise.resolve(null);
+  if (asetOrang[kunci]) return Promise.resolve(asetOrang[kunci]);
+  if (ADA_API && !DEMO && !bisaApi()) return Promise.resolve(null); // tunggu login
+  if (memuatAset[kunci]) return memuatAset[kunci];
+  return (memuatAset[kunci] = (async () => {
+    const hasil = { ttd: null, stempel: null, posisi: posisiAwal() };
+    if (bisaApi()) {
+      const token = await tokenAdmin();
+      const [ttd, stempel, pos] = await Promise.all(["ttd", "stempel", "posisi"].map((j) => ambilAset(kunci, j, token)));
+      const blobs = { ttd, stempel };
+      if (!ttd && !stempel && unitLama) {
+        for (const j of JENIS_TTD) {
+          const b = await ambilAset(unitLama, j.k, token);
+          if (b) { blobs[j.k] = b; kirimAset(kunci, j.k, b, "image/png").catch(() => {}); }
+        }
+      }
+      for (const j of JENIS_TTD) if (blobs[j.k]) hasil[j.k] = { blob: blobs[j.k], url: URL.createObjectURL(blobs[j.k]) };
+      let simpan = null;
+      try { simpan = pos ? JSON.parse(await pos.text()) : JSON.parse(localStorage.getItem("ttdPos-" + unitLama) || "null"); } catch {}
+      if (simpan) hasil.posisi = posisiAwal(simpan);
+    }
+    asetOrang[kunci] = hasil;
+    delete memuatAset[kunci];
+    return hasil;
+  })());
 }
 
-function ttdGambarDraf() {
-  const a = asetUnit[$("f-unit").value] || {};
+const _simpanPos = {};
+function simpanPosisi(kunci) {
+  clearTimeout(_simpanPos[kunci]);
+  _simpanPos[kunci] = setTimeout(() => {
+    if (bisaApi()) kirimAset(kunci, "posisi", JSON.stringify(asetOrang[kunci].posisi), "application/json").catch(() => {});
+  }, 800);
+}
+
+function gambarDariNama(nama) {
+  const a = asetOrang[kunciOrang(nama)];
   const hasil = {};
   for (const j of JENIS_TTD) {
-    const p = ttdPos[j.k];
-    hasil[j.k] = a[j.k] && p.pakai ? { lebar: +p.lebar, x: +p.x, y: +p.y } : null;
+    const p = a?.posisi[j.k];
+    hasil[j.k] = a?.[j.k] && p.pakai ? { lebar: +p.lebar, x: +p.x, y: +p.y } : null;
   }
   return hasil;
 }
 
-function bangunAsetTtd() {
-  const w = $("aset-ttd");
-  w.innerHTML = "";
-  const unit = $("f-unit").value;
-  const a = asetUnit[unit] || {};
-  for (const j of JENIS_TTD) {
-    const p = ttdPos[j.k];
-    const ada = a[j.k];
-    const file = el("input", { type: "file", accept: "image/png,image/*" });
-    file.addEventListener("change", async () => {
-      const f = file.files[0];
-      if (!f) return;
-      try {
-        const { blob, dihapusLatar } = await prosesPng(f);
-        if (ADA_API && !DEMO) {
-          const r = await fetch(`${API_URL}/aset/${unit}/${j.k}`, {
-            method: "PUT",
-            headers: { Authorization: `Bearer ${await tokenAdmin()}`, "Content-Type": "image/png" },
-            body: blob,
-          });
-          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+function urlDariNama(nama) {
+  const a = asetOrang[kunciOrang(nama)] || {};
+  return { ttd: a.ttd?.url, stempel: a.stempel?.url };
+}
+
+function ttdUrlDraf() {
+  const hasil = urlDariNama($("f-ttd-nama").value);
+  ttdLain.forEach((o, i) => {
+    const u = urlDariNama(o.nama);
+    hasil["ttd" + (i + 2)] = u.ttd;
+    hasil["stempel" + (i + 2)] = u.stempel;
+  });
+  return hasil;
+}
+
+// Kotak unggah + penggeser untuk satu orang.
+function kotakAset(wadah, ambilNama, unitLama) {
+  const gambar = () => {
+    wadah.innerHTML = "";
+    const nama = ambilNama().trim();
+    const kunci = kunciOrang(nama);
+    if (!kunci) { wadah.append(el("div", { class: "sub" }, "Isi nama penandatangan dulu untuk mengunggah tanda tangan & stempel.")); return; }
+    const a = asetOrang[kunci];
+    if (!a) {
+      wadah.append(el("div", { class: "sub" }, "Memuat tanda tangan…"));
+      muatAsetOrang(kunci, unitLama?.()).then((h) => { if (h && kunciOrang(ambilNama()) === kunci) { gambar(); segarkan(); } });
+      return;
+    }
+    for (const j of JENIS_TTD) {
+      const p = a.posisi[j.k];
+      const ada = a[j.k];
+      const file = el("input", { type: "file", accept: "image/png,image/*" });
+      file.addEventListener("change", async () => {
+        const f = file.files[0];
+        if (!f) return;
+        try {
+          const { blob, dihapusLatar } = await prosesPng(f);
+          if (bisaApi()) await kirimAset(kunci, j.k, blob, "image/png");
+          a[j.k] = { blob, url: URL.createObjectURL(blob) };
+          p.pakai = true; simpanPosisi(kunci);
+          toast(`${j.nama} ${nama} tersimpan` + (dihapusLatar ? " (latar putih dihapus otomatis)" : ""));
+        } catch (e) {
+          console.error(e);
+          toast(`Gagal menyimpan ${j.nama.toLowerCase()}: ` + (e.message || e));
         }
-        asetUnit[unit] = { ...(asetUnit[unit] || {}), [j.k]: { blob, url: URL.createObjectURL(blob) } };
-        ttdPos[j.k].pakai = true; simpanPosisi();
-        toast(`${j.nama} ${getUnit(unit).nama} tersimpan` + (dihapusLatar ? " (latar putih dihapus otomatis)" : ""));
-      } catch (e) {
-        console.error(e);
-        toast(`Gagal menyimpan ${j.nama.toLowerCase()}: ` + (e.message || e));
-      }
-      bangunAsetTtd(); segarkan();
-    });
-    const hapus = el("button", { type: "button", class: "aset-hapus", onclick: async () => {
-      if (!confirm(`Hapus ${j.nama.toLowerCase()} ${getUnit(unit).nama}?`)) return;
-      if (ADA_API && !DEMO) {
-        await fetch(`${API_URL}/aset/${unit}/${j.k}`, { method: "DELETE", headers: { Authorization: `Bearer ${await tokenAdmin()}` } }).catch(() => {});
-      }
-      asetUnit[unit] = { ...(asetUnit[unit] || {}), [j.k]: null };
-      bangunAsetTtd(); segarkan();
-    } }, "Hapus");
-    const pakai = el("input", { type: "checkbox" });
-    pakai.checked = p.pakai;
-    pakai.addEventListener("change", () => { p.pakai = pakai.checked; simpanPosisi(); segarkan(); });
-    const geser = (label, kunci, min, max) => {
-      const nilai = el("span", { class: "aset-nilai" }, `${p[kunci]} mm`);
-      const r = el("input", { type: "range", min, max, step: 1, value: p[kunci] });
-      r.addEventListener("input", () => { p[kunci] = +r.value; nilai.textContent = `${r.value} mm`; simpanPosisi(); segarkan(); });
-      return el("label", { class: "aset-geser" }, el("span", {}, label), r, nilai);
+        segarkanTtd();
+      });
+      const hapus = el("button", { type: "button", class: "aset-hapus", onclick: async () => {
+        if (!confirm(`Hapus ${j.nama.toLowerCase()} ${nama}?`)) return;
+        if (bisaApi()) {
+          await fetch(`${API_URL}/aset/${kunci}/${j.k}`, { method: "DELETE", headers: { Authorization: `Bearer ${await tokenAdmin()}` } }).catch(() => {});
+        }
+        a[j.k] = null;
+        segarkanTtd();
+      } }, "Hapus");
+      const pakai = el("input", { type: "checkbox" });
+      pakai.checked = p.pakai;
+      pakai.addEventListener("change", () => { p.pakai = pakai.checked; simpanPosisi(kunci); segarkan(); });
+      const geser = (label, k, min, max) => {
+        const nilai = el("span", { class: "aset-nilai" }, `${p[k]} mm`);
+        const r = el("input", { type: "range", min, max, step: 1, value: p[k] });
+        r.addEventListener("input", () => { p[k] = +r.value; nilai.textContent = `${r.value} mm`; simpanPosisi(kunci); segarkan(); });
+        return el("label", { class: "aset-geser" }, el("span", {}, label), r, nilai);
+      };
+      wadah.append(el("div", { class: "aset-kotak" + (ada ? "" : " kosong") },
+        el("div", { class: "aset-kepala" },
+          el("b", {}, j.nama),
+          ada ? el("label", { class: "aset-pakai" }, pakai, " Pakai") : el("span", { class: "sub" }, "belum ada")),
+        el("div", { class: "aset-isi" },
+          ada ? el("img", { src: ada.url, alt: "" }) : el("div", { class: "aset-kosong" }, "PNG"),
+          el("label", { class: "aset-unggah" }, ada ? "Ganti" : "Unggah", file),
+          ada ? hapus : ""),
+        ...(ada ? [geser("Ukuran (lebar)", "lebar", 10, 80), geser("Kiri ↔ Kanan", "x", -50, 50), geser("Atas ↕ Bawah", "y", -25, 25)] : [])));
+    }
+  };
+  gambar();
+  return gambar;
+}
+
+let _gambarUtama = () => {};
+const _gambarLain = [];
+function segarkanTtd() {
+  _gambarUtama();
+  _gambarLain.forEach((g) => g());
+  segarkan();
+}
+
+function bangunTtdUtama() {
+  _gambarUtama = kotakAset($("aset-ttd"), () => $("f-ttd-nama").value, () => $("f-unit").value);
+}
+
+function bangunTtdLain() {
+  const w = $("ttd-lain");
+  w.innerHTML = "";
+  _gambarLain.length = 0;
+  ttdLain.forEach((o, i) => {
+    const input = (label, k, ph = "") => {
+      const e = el("input", { type: "text", value: o[k] || "", placeholder: ph });
+      e.addEventListener("input", () => {
+        o[k] = e.value; segarkan();
+        if (k === "nama") { clearTimeout(e._t); e._t = setTimeout(() => _gambarLain[i]?.(), 600); }
+      });
+      return el("div", { class: "field" }, el("label", {}, label), e);
     };
-    w.append(el("div", { class: "aset-kotak" + (ada ? "" : " kosong") },
-      el("div", { class: "aset-kepala" },
-        el("b", {}, j.nama),
-        ada ? el("label", { class: "aset-pakai" }, pakai, " Pakai di surat ini") : el("span", { class: "sub" }, "belum ada")),
-      el("div", { class: "aset-isi" },
-        ada ? el("img", { src: ada.url, alt: "" }) : el("div", { class: "aset-kosong" }, "PNG"),
-        el("label", { class: "aset-unggah" }, ada ? "Ganti" : "Unggah", file),
-        ada ? hapus : ""),
-      ...(ada ? [geser("Ukuran (lebar)", "lebar", 10, 80), geser("Kiri ↔ Kanan", "x", -50, 50), geser("Atas ↕ Bawah", "y", -25, 25)] : [])));
-  }
+    const pilih = el("select", {}, el("option", { value: "" }, "Pilih dari pimpinan unit…"),
+      ...UNITS.filter((u) => u.pimpinan.nama).map((u) => el("option", { value: u.kode }, `${u.pimpinan.nama} (${u.nama})`)));
+    pilih.addEventListener("change", () => {
+      const u = getUnit(pilih.value);
+      if (!pilih.value) return;
+      Object.assign(o, { nama: u.pimpinan.nama, jabatan: jabatanLengkap(u.pimpinan.jabatan, u), nip: u.pimpinan.nip || "" });
+      bangunTtdLain(); segarkan();
+    });
+    const aset = el("div", { class: "aset-ttd" });
+    w.append(el("div", { class: "ttd-kartu" },
+      el("div", { class: "ttd-kartu-kepala" },
+        el("b", {}, `Penandatangan ${i + 2} · ${i === 0 ? "kiri" : "tengah bawah"}`),
+        el("button", { type: "button", class: "aset-hapus", onclick: () => { ttdLain.splice(i, 1); bangunTtdLain(); segarkan(); } }, "Hapus")),
+      el("div", { class: "field" }, el("label", {}, "Isi cepat"), pilih),
+      input("Keterangan di atas jabatan", "label", "Mengetahui,"),
+      input("Nama", "nama"),
+      el("div", { class: "dua" }, input("Jabatan", "jabatan"), input("NIP/NIY (opsional)", "nip")),
+      el("div", { class: "field" }, el("label", {}, "Tanda tangan & stempel"), aset)));
+    _gambarLain[i] = kotakAset(aset, () => o.nama || "");
+  });
+  $("btn-tambah-ttd").classList.toggle("hidden", ttdLain.length >= MAKS_TTD_LAIN);
+}
+
+function tambahTtdLain() {
+  if (ttdLain.length >= MAKS_TTD_LAIN) return;
+  const yys = UNITS.find((u) => u.kode === "YYS");
+  const pertama = !ttdLain.length && yys && $("f-unit").value !== "YYS";
+  ttdLain.push(pertama
+    ? { label: "Mengetahui,", nama: yys.pimpinan.nama, jabatan: jabatanLengkap(yys.pimpinan.jabatan, yys), nip: yys.pimpinan.nip || "" }
+    : { label: "Mengetahui,", nama: "", jabatan: "", nip: "" });
+  bangunTtdLain();
+  segarkan();
+}
+
+function ttdLainDraf() {
+  return ttdLain.filter((o) => (o.nama || "").trim()).map((o) => ({
+    label: (o.label || "").trim(), nama: o.nama.trim(), jabatan: (o.jabatan || "").trim(), nip: (o.nip || "").trim(),
+    gambar: gambarDariNama(o.nama),
+  }));
+}
+
+// Daftar [kunci berkas surat, nama orang, jenis] untuk gambar yang dipakai di surat.
+function berkasTtd(s) {
+  const hasil = [];
+  for (const j of JENIS_TTD) if (s.ttdGambar?.[j.k]) hasil.push([j.k, s.ttd.nama, j.k]);
+  (s.ttdLain || []).forEach((o, i) => {
+    for (const j of JENIS_TTD) if (o.gambar?.[j.k]) hasil.push([j.k + (i + 2), o.nama, j.k]);
+  });
+  return hasil;
 }
 
 async function unggahTtdSurat(id, draf) {
-  const a = asetUnit[draf.unit] || {};
   const token = await tokenAdmin();
-  for (const j of JENIS_TTD) {
-    if (!draf.ttdGambar?.[j.k] || !a[j.k]) continue;
-    const r = await fetch(`${API_URL}/lampiran/${encodeURIComponent(id)}/${j.k}`, {
+  for (const [berkas, nama, jenis] of berkasTtd(draf)) {
+    const a = asetOrang[kunciOrang(nama)];
+    if (!a?.[jenis]) continue;
+    const r = await fetch(`${API_URL}/lampiran/${encodeURIComponent(id)}/${berkas}`, {
       method: "PUT",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "image/png" },
-      body: a[j.k].blob,
+      body: a[jenis].blob,
     });
-    if (!r.ok) throw new Error("Gagal mengunggah " + j.nama.toLowerCase());
+    if (!r.ok) throw new Error("Gagal mengunggah tanda tangan " + nama);
   }
 }
 
 // Ambil salinan tanda tangan/stempel surat yang sudah terbit.
 async function muatTtd(s) {
-  const tg = s.ttdGambar || {};
-  if (!(tg.ttd || tg.stempel) || !ADA_API || DEMO) return {};
+  const daftar = berkasTtd(s);
+  if (!daftar.length || !ADA_API || DEMO) return {};
   if (cacheTtd[s.id]) return cacheTtd[s.id];
   const token = await tokenAdmin();
   const hasil = {};
-  await Promise.all(JENIS_TTD.filter((j) => tg[j.k]).map(async (j) => {
-    const r = await fetch(`${API_URL}/lampiran/${encodeURIComponent(s.id)}/${j.k}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (r.ok) hasil[j.k] = URL.createObjectURL(await r.blob());
+  await Promise.all(daftar.map(async ([berkas]) => {
+    const r = await fetch(`${API_URL}/lampiran/${encodeURIComponent(s.id)}/${berkas}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (r.ok) hasil[berkas] = URL.createObjectURL(await r.blob());
   }));
   return (cacheTtd[s.id] = hasil);
 }
@@ -622,7 +745,8 @@ function suratDariForm(id = "XXXX-XXXX-XXXX", nomor = null) {
       nip: $("f-ttd-nip").value.trim(),
     },
     mode_ttd: $("f-mode").value,
-    ttdGambar: ttdGambarDraf(),
+    ttdGambar: gambarDariNama($("f-ttd-nama").value),
+    ttdLain: ttdLainDraf(),
     pdfPublik: $("f-pdf-publik").checked,
     lampiranHal: {
       judul: $("lamp-judul").value.trim(),
@@ -704,6 +828,7 @@ async function terbitkan() {
         tanggal: draf.tanggal,
         penandatangan: draf.ttd.nama,
         jabatan: draf.ttd.jabatan,
+        penandatanganLain: draf.ttdLain.map((o) => ({ nama: o.nama, jabatan: o.jabatan })),
         status: "berlaku",
         pdfPublik: ADA_API && draf.pdfPublik,
         dibuatPada: fs.serverTimestamp(),
@@ -727,7 +852,7 @@ async function terbitkan() {
     $("f-urut").value = "";
     toast("Surat tersimpan");
 
-    if (gambarDraf.length || pdfDraf.length || draf.ttdGambar.ttd || draf.ttdGambar.stempel) {
+    if (gambarDraf.length || pdfDraf.length || berkasTtd(draf).length) {
       btn.textContent = "Mengunggah lampiran…";
       try {
         if (!ADA_API) throw new Error("API_URL belum diatur");
@@ -825,7 +950,7 @@ function bukaModal(s) {
   pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
   const perluGambar = (s.lampiranHal?.gambar || []).length && !cacheGambar[s.id];
   const perluPdf = (s.lampiranHal?.pdf || []).length && !cachePdf[s.id];
-  const perluTtd = (s.ttdGambar?.ttd || s.ttdGambar?.stempel) && !cacheTtd[s.id];
+  const perluTtd = berkasTtd(s).length && !cacheTtd[s.id];
   if (perluGambar || perluPdf || perluTtd) {
     Promise.all([muatGambar(s).catch(() => []), muatPdfLampiran(s).catch(() => ({ hal: [] })), muatTtd(s).catch(() => ({}))]).then(([urls, p, ttd]) => {
       if (suratAktif !== s) return;
@@ -917,7 +1042,7 @@ async function mulaiFirebase() {
       return;
     }
     tampilkanApp(user.email);
-    gantiUnitTtd();
+    segarkanTtd();
   });
 }
 
@@ -926,8 +1051,11 @@ isiPilihan();
 bangunField();
 cekSemuaAset(UNITS.map((u) => u.kode)).then(segarkan);
 
-$("f-unit").addEventListener("change", () => { isiPenandatangan(); gantiUnitTtd(); segarkan(); });
-bangunAsetTtd();
+$("f-unit").addEventListener("change", () => { isiPenandatangan(); _gambarUtama(); segarkan(); });
+$("f-ttd-nama").addEventListener("input", () => { clearTimeout(bangunTtdUtama._t); bangunTtdUtama._t = setTimeout(() => _gambarUtama(), 600); });
+$("btn-tambah-ttd").onclick = tambahTtdLain;
+bangunTtdUtama();
+bangunTtdLain();
 $("f-template").addEventListener("change", bangunField);
 ["f-tanggal", "f-urut", "f-ttd-nama", "f-ttd-jabatan", "f-ttd-nip", "f-mode"].forEach((id) =>
   $(id).addEventListener("input", segarkan)

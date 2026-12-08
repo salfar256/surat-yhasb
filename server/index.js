@@ -3,7 +3,7 @@
 //   PUT  /pdf/:id          (admin)  unggah PDF surat  -> surat/<id>.pdf
 //   GET  /pdf/:id/link     (admin)  link unduh sementara untuk arsip
 //   PUT/GET /lampiran/:id/:n (admin) gambar lampiran surat (n=1..10) atau PDF lampiran (n=p1..p5)
-//   PUT/GET/DELETE /aset/:unit/:jenis (admin) tanda tangan/stempel PNG per unit (jenis = ttd|stempel)
+//   PUT/GET/DELETE /aset/:kunci/:jenis (admin) tanda tangan/stempel PNG per orang (jenis = ttd|stempel|posisi)
 //   GET  /berkas/:id       (publik) isi PDF untuk pratinjau di halaman verifikasi
 //   GET  /lihat/:id        (publik) buka PDF dari halaman verifikasi,
 //                                   hanya jika verifikasi/<id>.pdfPublik == true
@@ -154,7 +154,7 @@ const server = http.createServer(async (req, res) => {
       // atau ttd/stempel untuk salinan gambar tanda tangan & stempel pada surat ini
       const id = bagian[1];
       const pdf = /^p\d+$/.test(bagian[2]);
-      const ttd = bagian[2] === "ttd" || bagian[2] === "stempel";
+      const ttd = /^(ttd|stempel)[23]?$/.test(bagian[2]);
       const n = Number(pdf ? bagian[2].slice(1) : bagian[2]);
       if (!POLA_ID.test(id) || (!ttd && (!Number.isInteger(n) || n < 1 || n > (pdf ? 5 : 10)))) throw new Galat(400, "Alamat tidak valid");
       await cekAdmin(req);
@@ -186,16 +186,21 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
 
-    // PUT/GET/DELETE /aset/:unit/:jenis (admin): tanda tangan & stempel PNG yang dipakai ulang per unit
+    // PUT/GET/DELETE /aset/:kunci/:jenis (admin): tanda tangan & stempel PNG yang dipakai ulang.
+    // kunci = nama orang (huruf kecil-tanda-hubung) atau kode unit lama; posisi = pengaturan ukuran/letak (JSON).
     if (bagian[0] === "aset" && bagian.length === 3 && ["PUT", "GET", "DELETE"].includes(req.method)) {
-      const [, unit, jenis] = bagian;
-      if (!/^[A-Z]{2,8}$/.test(unit) || !["ttd", "stempel"].includes(jenis)) throw new Galat(400, "Alamat tidak valid");
+      const [, pemilik, jenis] = bagian;
+      if (!/^[A-Za-z0-9-]{2,60}$/.test(pemilik) || !["ttd", "stempel", "posisi"].includes(jenis)) throw new Galat(400, "Alamat tidak valid");
       await cekAdmin(req);
-      const k = `aset/${unit}/${jenis}.png`;
+      const posisi = jenis === "posisi";
+      const k = `aset/${pemilik}/${jenis}.${posisi ? "json" : "png"}`;
       if (req.method === "PUT") {
         const isi = await bacaBody(req);
-        if (isi.subarray(0, 4).toString("hex") !== "89504e47") throw new Galat(400, "Bukan file PNG");
-        await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: k, Body: isi, ContentType: "image/png" }));
+        if (posisi) {
+          if (isi.length > 4096) throw new Galat(413, "Terlalu besar");
+          try { JSON.parse(isi.toString()); } catch { throw new Galat(400, "Bukan JSON"); }
+        } else if (isi.subarray(0, 4).toString("hex") !== "89504e47") throw new Galat(400, "Bukan file PNG");
+        await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: k, Body: isi, ContentType: posisi ? "application/json" : "image/png" }));
         return json(res, 200, { ok: true });
       }
       if (req.method === "DELETE") {
@@ -209,7 +214,7 @@ const server = http.createServer(async (req, res) => {
         if (e?.$metadata?.httpStatusCode === 404 || e?.name === "NoSuchKey") throw new Galat(404, "Belum ada");
         throw e;
       }
-      res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
+      res.writeHead(200, { "Content-Type": posisi ? "application/json" : "image/png", "Cache-Control": "no-store" });
       for await (const potong of obj.Body) res.write(potong);
       return res.end();
     }
