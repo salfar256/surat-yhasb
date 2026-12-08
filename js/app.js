@@ -72,6 +72,20 @@ async function buatPdf(surat) {
   await muatSkrip("https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js");
   const wadah = $("pdf-kerja");
   wadah.innerHTML = renderSurat(surat);
+  const lembar = wadah.querySelector(".surat");
+  // Sedikit di bawah 297mm agar tidak muncul halaman kosong karena pembulatan.
+  lembar.style.minHeight = "296mm";
+  // html2canvas kurang akurat menggambar SVG langsung: ubah QR menjadi <img>.
+  for (const svg of wadah.querySelectorAll("svg")) {
+    const r = svg.getBoundingClientRect();
+    const img = new Image();
+    img.style.width = `${r.width}px`;
+    img.style.height = `${r.height}px`;
+    img.style.display = "block";
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+      svg.outerHTML.replace("<svg ", `<svg width="${r.width * 4}" height="${r.height * 4}" `));
+    svg.replaceWith(img);
+  }
   await Promise.all([...wadah.querySelectorAll("img")].map((i) =>
     i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; })));
   try {
@@ -81,7 +95,7 @@ async function buatPdf(surat) {
       html2canvas: { scale: 2, useCORS: true, backgroundColor: "#fff" },
       jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
       pagebreak: { mode: ["css", "legacy"] },
-    }).from(wadah.querySelector(".surat")).outputPdf("blob");
+    }).from(lembar).outputPdf("blob");
   } finally {
     wadah.innerHTML = "";
   }
