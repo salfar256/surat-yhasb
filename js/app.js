@@ -97,6 +97,8 @@ async function tambahGambar(files) {
 function resetLampiran() {
   // URL gambar tidak dicabut: masih dipakai surat yang baru terbit (cetak ulang).
   gambarDraf = [];
+  pdfDraf = [];
+  pdfDaftar();
   $("lamp-judul").value = "";
   $("lamp-tabel").value = "";
   $("lampiran-form").open = false;
@@ -131,9 +133,121 @@ async function muatGambar(s) {
   return urls;
 }
 
+// ---------------------------------------------------------------- LAMPIRAN PDF
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
+const PDFLIB = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
+const MAKS_PDF = 5, MAKS_HAL = 30, MAKS_MB = 14;
+let pdfDraf = []; // [{ blob, nama, halaman, hal: [url gambar halaman] }]
+const cachePdf = {}; // id surat -> { blobs, hal }
+
+async function pdfjs() {
+  const m = await import(PDFJS);
+  m.GlobalWorkerOptions.workerSrc = PDFJS.replace("pdf.min.mjs", "pdf.worker.min.mjs");
+  return m;
+}
+
+// Ubah tiap halaman PDF menjadi gambar untuk pratinjau dan cetak.
+async function halamanPdf(blob, sisaHal = MAKS_HAL) {
+  const lib = await pdfjs();
+  const doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+  const hal = [];
+  for (let i = 1; i <= Math.min(doc.numPages, sisaHal); i++) {
+    const page = await doc.getPage(i);
+    const vp = page.getViewport({ scale: 1.6 });
+    const c = document.createElement("canvas");
+    c.width = Math.round(vp.width);
+    c.height = Math.round(vp.height);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    hal.push(URL.createObjectURL(await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85))));
+  }
+  return { jumlah: doc.numPages, hal };
+}
+
+function pdfDaftar() {
+  const w = $("lamp-pdf-daftar");
+  w.innerHTML = "";
+  pdfDraf.forEach((f, i) => {
+    w.append(el("div", { class: "pdf-item" },
+      el("span", {}, `📄 ${f.nama}`), el("small", {}, `${f.halaman} hal.`),
+      el("button", { type: "button", title: "Hapus", onclick: () => {
+        pdfDraf.splice(i, 1); pdfDaftar(); segarkan();
+      } }, "×")));
+  });
+}
+
+async function tambahPdf(files) {
+  for (const f of files) {
+    if (pdfDraf.length >= MAKS_PDF) { toast(`Maksimal ${MAKS_PDF} file PDF`); break; }
+    if (f.size > MAKS_MB * 1024 * 1024) { toast(`${f.name} lebih dari ${MAKS_MB} MB`); continue; }
+    const kepala = new TextDecoder().decode(await f.slice(0, 5).arrayBuffer());
+    if (kepala !== "%PDF-") { toast(`${f.name} bukan file PDF`); continue; }
+    try {
+      toast(`Membaca ${f.name}…`);
+      const sisa = MAKS_HAL - pdfDraf.reduce((a, x) => a + x.halaman, 0);
+      if (sisa <= 0) { toast(`Total halaman lampiran PDF maksimal ${MAKS_HAL}`); break; }
+      const { jumlah, hal } = await halamanPdf(f, sisa);
+      if (jumlah > sisa) { toast(`${f.name}: ${jumlah} halaman, melebihi batas ${MAKS_HAL} halaman`); hal.forEach(URL.revokeObjectURL); continue; }
+      pdfDraf.push({ blob: f, nama: f.name, halaman: jumlah, hal });
+    } catch (e) {
+      console.error(e);
+      toast(`Gagal membaca ${f.name}` + (/password/i.test(e?.name || e?.message || "") ? " (dikunci kata sandi)" : ""));
+    }
+  }
+  $("lamp-pdf").value = "";
+  pdfDaftar();
+  segarkan();
+}
+
+async function unggahPdfLampiran(id) {
+  const token = await tokenAdmin();
+  for (let i = 0; i < pdfDraf.length; i++) {
+    const r = await fetch(`${API_URL}/lampiran/${encodeURIComponent(id)}/p${i + 1}`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/pdf" },
+      body: pdfDraf[i].blob,
+    });
+    if (!r.ok) throw new Error("Gagal mengunggah PDF lampiran " + (i + 1));
+  }
+}
+
+// Ambil file PDF lampiran surat yang sudah terbit (khusus admin), beserta gambar halamannya.
+async function muatPdfLampiran(s) {
+  const daftar = s.lampiranHal?.pdf || [];
+  if (!daftar.length || !ADA_API || DEMO) return { blobs: [], hal: [] };
+  if (cachePdf[s.id]) return cachePdf[s.id];
+  const token = await tokenAdmin();
+  const blobs = await Promise.all(daftar.map(async (f, i) => {
+    const r = await fetch(`${API_URL}/lampiran/${encodeURIComponent(s.id)}/p${f.n || i + 1}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return r.ok ? r.blob() : null;
+  }));
+  const hal = [];
+  for (const b of blobs) hal.push(b ? (await halamanPdf(b).catch(() => ({ hal: [] }))).hal : []);
+  return (cachePdf[s.id] = { blobs, hal });
+}
+
+// Sambungkan halaman asli file PDF lampiran di belakang PDF surat.
+async function gabungPdf(blobSurat, blobsLampiran) {
+  await muatSkrip(PDFLIB);
+  const { PDFDocument } = globalThis.PDFLib;
+  const hasil = await PDFDocument.load(await blobSurat.arrayBuffer());
+  for (const b of blobsLampiran) {
+    if (!b) continue;
+    const sumber = await PDFDocument.load(await b.arrayBuffer(), { ignoreEncryption: true });
+    const hal = await hasil.copyPages(sumber, sumber.getPageIndices());
+    hal.forEach((h) => hasil.addPage(h));
+  }
+  return new Blob([await hasil.save()], { type: "application/pdf" });
+}
+
 async function cetak(surat) {
   const urls = surat._gambar || (await muatGambar(surat).catch(() => []));
-  $("cetak").innerHTML = renderSurat(surat, urls);
+  const halPdf = surat._halPdf || (await muatPdfLampiran(surat).catch(() => ({ hal: [] }))).hal;
+  $("cetak").innerHTML = renderSurat(surat, urls, halPdf);
   await Promise.all([...$("cetak").querySelectorAll("img")].map((i) =>
     i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; })));
   document.title = `${surat.nomor.replace(/\//g, "-")} ${getTemplate(surat.template).nama}`;
@@ -159,7 +273,7 @@ function muatSkrip(src) {
 async function buatPdf(surat) {
   await muatSkrip("https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js");
   const wadah = $("pdf-kerja");
-  wadah.innerHTML = `<div class="pdf-isi">${renderSurat(surat, surat._gambar || [])}</div>`;
+  wadah.innerHTML = `<div class="pdf-isi">${renderSurat(surat, surat._gambar || [], [], { tanpaPdf: true })}</div>`;
   const isiPdf = wadah.firstElementChild;
   await document.fonts?.ready;
   // Sedikit di bawah 297mm agar tidak muncul halaman kosong karena pembulatan.
@@ -177,8 +291,9 @@ async function buatPdf(surat) {
   }
   await Promise.all([...wadah.querySelectorAll("img")].map((i) =>
     i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; })));
+  let blob;
   try {
-    return await globalThis.html2pdf().set({
+    blob = await globalThis.html2pdf().set({
       margin: 0,
       image: { type: "jpeg", quality: 0.95 },
       // scrollX/scrollY 0: tanpa ini, isi surat bergeser jika halaman sedang tergulir.
@@ -189,6 +304,11 @@ async function buatPdf(surat) {
   } finally {
     wadah.innerHTML = "";
   }
+  if ((surat.lampiranHal?.pdf || []).length) {
+    const blobs = surat._pdf || (await muatPdfLampiran(surat)).blobs;
+    blob = await gabungPdf(blob, blobs);
+  }
+  return blob;
 }
 
 async function tokenAdmin() {
@@ -329,6 +449,7 @@ function suratDariForm(id = "XXXX-XXXX-XXXX", nomor = null) {
       judul: $("lamp-judul").value.trim(),
       tabel: $("lamp-tabel").value,
       gambar: gambarDraf.map((g, i) => ({ n: i + 1, ket: (g.ket || "").trim() })),
+      pdf: pdfDraf.map((f, i) => ({ n: i + 1, nama: f.nama, halaman: f.halaman })),
     },
     status: "berlaku",
   };
@@ -338,7 +459,7 @@ let _jeda;
 function segarkan() {
   clearTimeout(_jeda);
   _jeda = setTimeout(() => {
-    $("pratinjau").innerHTML = renderSurat(suratDariForm(), gambarDraf.map((g) => g.url));
+    $("pratinjau").innerHTML = renderSurat(suratDariForm(), gambarDraf.map((g) => g.url), pdfDraf.map((f) => f.hal));
     pasSkala($("pratinjau-wrap"), $("pratinjau"));
   }, 120);
 }
@@ -411,25 +532,29 @@ async function terbitkan() {
     });
 
     const urlGambar = gambarDraf.map((g) => g.url);
-    suratAktif = { ...draf, id, nomor, _gambar: urlGambar };
+    const halPdf = pdfDraf.map((f) => f.hal);
+    const blobPdf = pdfDraf.map((f) => f.blob);
+    suratAktif = { ...draf, id, nomor, _gambar: urlGambar, _halPdf: halPdf, _pdf: blobPdf };
     if (urlGambar.length) cacheGambar[id] = urlGambar;
+    if (blobPdf.length) cachePdf[id] = { blobs: blobPdf, hal: halPdf };
     $("hasil-nomor").textContent = nomor;
     $("hasil-id").textContent = `Kode verifikasi: ${id}`;
     $("form-panel").classList.add("hidden");
     $("hasil-panel").classList.remove("hidden");
-    $("pratinjau").innerHTML = renderSurat(suratAktif, urlGambar);
+    $("pratinjau").innerHTML = renderSurat(suratAktif, urlGambar, halPdf);
     pasSkala($("pratinjau-wrap"), $("pratinjau"));
     $("f-urut").value = "";
     toast("Surat tersimpan");
 
-    if (gambarDraf.length) {
+    if (gambarDraf.length || pdfDraf.length) {
       btn.textContent = "Mengunggah lampiran…";
       try {
         if (!ADA_API) throw new Error("API_URL belum diatur");
         await unggahGambar(id);
+        await unggahPdfLampiran(id);
       } catch (e) {
         console.error(e);
-        alert("Surat tersimpan, tetapi gambar lampiran gagal diunggah: " + (e.message || e) +
+        alert("Surat tersimpan, tetapi lampiran gagal diunggah: " + (e.message || e) +
           "\n\nCetak surat sekarang dari halaman ini agar lampiran ikut tercetak.");
       }
     }
@@ -513,15 +638,17 @@ function bukaModal(s) {
   suratAktif = s;
   $("modal-judul").textContent = `${s.nomor} · ${s.jenis}`;
   $("modal-cabut").classList.toggle("hidden", s.status === "dicabut");
-  $("modal-isi").innerHTML = renderSurat(s, cacheGambar[s.id] || []);
+  $("modal-isi").innerHTML = renderSurat(s, cacheGambar[s.id] || [], cachePdf[s.id]?.hal || []);
   $("modal").classList.remove("hidden");
   pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
-  if ((s.lampiranHal?.gambar || []).length && !cacheGambar[s.id]) {
-    muatGambar(s).then((urls) => {
+  const perluGambar = (s.lampiranHal?.gambar || []).length && !cacheGambar[s.id];
+  const perluPdf = (s.lampiranHal?.pdf || []).length && !cachePdf[s.id];
+  if (perluGambar || perluPdf) {
+    Promise.all([muatGambar(s).catch(() => []), muatPdfLampiran(s).catch(() => ({ hal: [] }))]).then(([urls, p]) => {
       if (suratAktif !== s) return;
-      $("modal-isi").innerHTML = renderSurat(s, urls);
+      $("modal-isi").innerHTML = renderSurat(s, urls, p.hal);
       pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
-    }).catch(() => {});
+    });
   }
 }
 
@@ -652,4 +779,5 @@ if (DEMO) {
 }
 
 $("lamp-file").addEventListener("change", (e) => tambahGambar([...e.target.files]));
+$("lamp-pdf").addEventListener("change", (e) => tambahPdf([...e.target.files]));
 ["lamp-judul", "lamp-tabel"].forEach((id) => $(id).addEventListener("input", segarkan));

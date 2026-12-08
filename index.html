@@ -74,7 +74,7 @@
             <div id="f-fields"></div>
 
             <details class="lampiran-form" id="lampiran-form">
-              <summary>📎 Lampiran (halaman tambahan, opsional)</summary>
+              <summary>📎 Lampiran (tabel, foto, atau PDF, opsional)</summary>
               <div class="field">
                 <label>Judul lampiran</label>
                 <input type="text" id="lamp-judul" placeholder="Daftar Peserta Kegiatan">
@@ -88,6 +88,12 @@
                 <label>Foto / scan dokumen (maks. 6)</label>
                 <input type="file" id="lamp-file" accept="image/*" multiple>
                 <div class="gambar-daftar" id="lamp-daftar"></div>
+              </div>
+              <div class="field">
+                <label>File PDF (maks. 5 file, total 30 halaman)</label>
+                <div class="sub">Halaman PDF disambungkan utuh di belakang surat. File Word simpan dulu sebagai PDF (File → Save As → PDF).</div>
+                <input type="file" id="lamp-pdf" accept="application/pdf,.pdf" multiple>
+                <div class="pdf-daftar" id="lamp-pdf-daftar"></div>
               </div>
             </details>
 

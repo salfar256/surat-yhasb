@@ -2,7 +2,7 @@
 //
 //   PUT  /pdf/:id          (admin)  unggah PDF surat  -> surat/<id>.pdf
 //   GET  /pdf/:id/link     (admin)  link unduh sementara untuk arsip
-//   PUT/GET /lampiran/:id/:n (admin) gambar lampiran surat
+//   PUT/GET /lampiran/:id/:n (admin) gambar lampiran surat (n=1..10) atau PDF lampiran (n=p1..p5)
 //   GET  /berkas/:id       (publik) isi PDF untuk pratinjau di halaman verifikasi
 //   GET  /lihat/:id        (publik) buka PDF dari halaman verifikasi,
 //                                   hanya jika verifikasi/<id>.pdfPublik == true
@@ -149,26 +149,33 @@ const server = http.createServer(async (req, res) => {
 
     // PUT /lampiran/:id/:n (admin) dan GET /lampiran/:id/:n (admin): gambar lampiran surat
     if (bagian[0] === "lampiran" && bagian.length === 3 && (req.method === "PUT" || req.method === "GET")) {
+      // :n = 1..10 untuk gambar, p1..p5 untuk file PDF lampiran
       const id = bagian[1];
-      const n = Number(bagian[2]);
-      if (!POLA_ID.test(id) || !Number.isInteger(n) || n < 1 || n > 10) throw new Galat(400, "Alamat tidak valid");
+      const pdf = /^p\d+$/.test(bagian[2]);
+      const n = Number(pdf ? bagian[2].slice(1) : bagian[2]);
+      if (!POLA_ID.test(id) || !Number.isInteger(n) || n < 1 || n > (pdf ? 5 : 10)) throw new Galat(400, "Alamat tidak valid");
       await cekAdmin(req);
-      const kunciGambar = `lampiran/${id}/${n}.jpg`;
+      const kunciGambar = pdf ? `lampiran/${id}/${n}.pdf` : `lampiran/${id}/${n}.jpg`;
       if (req.method === "PUT") {
         const isi = await bacaBody(req);
-        const jpeg = isi[0] === 0xff && isi[1] === 0xd8;
-        const png = isi.subarray(0, 4).toString("hex") === "89504e47";
-        if (!jpeg && !png) throw new Galat(400, "Bukan file gambar JPEG/PNG");
-        await s3.send(new PutObjectCommand({
-          Bucket: BUCKET, Key: kunciGambar, Body: isi, ContentType: jpeg ? "image/jpeg" : "image/png",
-        }));
+        let tipe;
+        if (pdf) {
+          if (isi.subarray(0, 5).toString() !== "%PDF-") throw new Galat(400, "Bukan file PDF");
+          tipe = "application/pdf";
+        } else {
+          const jpeg = isi[0] === 0xff && isi[1] === 0xd8;
+          const png = isi.subarray(0, 4).toString("hex") === "89504e47";
+          if (!jpeg && !png) throw new Galat(400, "Bukan file gambar JPEG/PNG");
+          tipe = jpeg ? "image/jpeg" : "image/png";
+        }
+        await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: kunciGambar, Body: isi, ContentType: tipe }));
         return json(res, 200, { ok: true, ukuran: isi.length });
       }
       let obj;
       try {
         obj = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: kunciGambar }));
       } catch (e) {
-        if (e?.$metadata?.httpStatusCode === 404 || e?.name === "NoSuchKey") throw new Galat(404, "Gambar tidak ditemukan");
+        if (e?.$metadata?.httpStatusCode === 404 || e?.name === "NoSuchKey") throw new Galat(404, "Lampiran tidak ditemukan");
         throw e;
       }
       res.writeHead(200, { "Content-Type": obj.ContentType || "image/jpeg", "Cache-Control": "private, max-age=3600" });

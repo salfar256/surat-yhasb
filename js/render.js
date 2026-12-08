@@ -101,9 +101,28 @@ function blokTtd(s, unit, qr) {
 
 // s = { id, template, unit, nomor, tanggal, data, ttd:{nama,jabatan,nip}, mode_ttd, status }
 // ---------- Halaman lampiran ----------
-export function adaLampiran(s) {
+// Halaman lampiran buatan aplikasi (tabel/foto)
+function adaHalLampiran(s) {
   const l = s.lampiranHal || {};
   return Boolean(String(l.tabel || "").trim() || (l.gambar || []).length);
+}
+
+export function adaLampiran(s) {
+  return adaHalLampiran(s) || Boolean((s.lampiranHal?.pdf || []).length);
+}
+
+// Halaman dari file PDF lampiran. halPdf = [[url halaman...] per file]; tanpa gambar -> kartu keterangan.
+function renderLampiranPdf(s, halPdf = []) {
+  return (s.lampiranHal?.pdf || []).map((f, i) => {
+    const hal = halPdf[i] || [];
+    if (hal.length) {
+      return hal.map((u) => `<article class="surat lampiran-pdf"><img src="${u}" alt=""></article>`).join("");
+    }
+    return `<article class="surat lampiran-hal lampiran-pdf-ket">
+      <div class="lampiran-kosong">📄 Lampiran PDF: <b>${esc(f.nama || "berkas.pdf")}</b><br>
+      ${f.halaman ? `${f.halaman} halaman · ` : ""}tercantum utuh di PDF arsip surat ini</div>
+    </article>`;
+  }).join("");
 }
 
 // Teks tempelan Excel/Sheets (dipisah TAB) atau "|" -> baris & kolom
@@ -153,7 +172,7 @@ function renderLampiran(s, urlGambar = []) {
   </article>`;
 }
 
-export function renderSurat(s, urlGambar = []) {
+export function renderSurat(s, urlGambar = [], halPdf = [], opsi = {}) {
   const t = getTemplate(s.template);
   const unit = getUnit(s.unit);
   const d = s.data || {};
@@ -196,5 +215,5 @@ export function renderSurat(s, urlGambar = []) {
       <b>${esc(VERIFY_URL.replace(/^https?:\/\//, ""))}</b> dengan kode <b>${esc(s.id)}</b>.
       Pastikan isi yang tampil sama dengan surat ini.
     </footer>
-  </article>${adaLampiran(s) ? renderLampiran(s, urlGambar) : ""}`;
+  </article>${adaHalLampiran(s) ? renderLampiran(s, urlGambar) : ""}${opsi.tanpaPdf ? "" : renderLampiranPdf(s, halPdf)}`;
 }
