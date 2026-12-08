@@ -133,6 +133,182 @@ async function muatGambar(s) {
   return urls;
 }
 
+// ---------------------------------------------------------------- TANDA TANGAN & STEMPEL
+const JENIS_TTD = [
+  { k: "ttd", nama: "Tanda tangan", awal: { lebar: 40, x: 4, y: 0 } },
+  { k: "stempel", nama: "Stempel", awal: { lebar: 30, x: -16, y: 2 } },
+];
+const asetUnit = {}; // kode unit -> { ttd: {blob,url}|null, stempel: ... }
+const cacheTtd = {}; // id surat -> { ttd: url, stempel: url }
+let ttdUnitAktif = null;
+
+function posisiTtd(unit) {
+  let simpan = {};
+  try { simpan = JSON.parse(localStorage.getItem("ttdPos-" + unit) || "{}"); } catch {}
+  const hasil = {};
+  for (const j of JENIS_TTD) hasil[j.k] = { pakai: true, ...j.awal, ...(simpan[j.k] || {}) };
+  return hasil;
+}
+let ttdPos = posisiTtd(UNITS[0].kode);
+const simpanPosisi = () => localStorage.setItem("ttdPos-" + $("f-unit").value, JSON.stringify(ttdPos));
+
+// Rapikan gambar: perkecil, hapus latar putih bila tidak transparan, potong tepi kosong.
+async function prosesPng(file) {
+  const bmp = await createImageBitmap(file);
+  const sk = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
+  const w = Math.round(bmp.width * sk), h = Math.round(bmp.height * sk);
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h);
+  const px = data.data;
+  let transparan = false;
+  for (let i = 3; i < px.length; i += 4) if (px[i] < 250) { transparan = true; break; }
+  if (!transparan) {
+    for (let i = 0; i < px.length; i += 4) {
+      const terang = Math.min(px[i], px[i + 1], px[i + 2]);
+      if (terang > 235) px[i + 3] = 0;
+      else if (terang > 200) px[i + 3] = Math.round(255 * (235 - terang) / 35);
+    }
+  }
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (px[(y * w + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 < 0) throw new Error("Gambar kosong");
+  ctx.putImageData(data, 0, 0);
+  const o = document.createElement("canvas");
+  o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
+  o.getContext("2d").drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+  return { blob: await new Promise((ok) => o.toBlob(ok, "image/png")), dihapusLatar: !transparan };
+}
+
+async function muatAsetUnit(unit) {
+  if (asetUnit[unit]) return asetUnit[unit];
+  const hasil = { ttd: null, stempel: null };
+  if (ADA_API && !DEMO && fb?.auth?.currentUser) {
+    const token = await tokenAdmin();
+    await Promise.all(JENIS_TTD.map(async (j) => {
+      const r = await fetch(`${API_URL}/aset/${unit}/${j.k}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+      if (r?.ok) { const blob = await r.blob(); hasil[j.k] = { blob, url: URL.createObjectURL(blob) }; }
+    }));
+  }
+  return (asetUnit[unit] = hasil);
+}
+
+async function gantiUnitTtd() {
+  const unit = $("f-unit").value;
+  ttdUnitAktif = unit;
+  ttdPos = posisiTtd(unit);
+  bangunAsetTtd();
+  await muatAsetUnit(unit).catch(() => {});
+  if (ttdUnitAktif === unit) { bangunAsetTtd(); segarkan(); }
+}
+
+function ttdUrlDraf() {
+  const a = asetUnit[$("f-unit").value] || {};
+  return { ttd: a.ttd?.url, stempel: a.stempel?.url };
+}
+
+function ttdGambarDraf() {
+  const a = asetUnit[$("f-unit").value] || {};
+  const hasil = {};
+  for (const j of JENIS_TTD) {
+    const p = ttdPos[j.k];
+    hasil[j.k] = a[j.k] && p.pakai ? { lebar: +p.lebar, x: +p.x, y: +p.y } : null;
+  }
+  return hasil;
+}
+
+function bangunAsetTtd() {
+  const w = $("aset-ttd");
+  w.innerHTML = "";
+  const unit = $("f-unit").value;
+  const a = asetUnit[unit] || {};
+  for (const j of JENIS_TTD) {
+    const p = ttdPos[j.k];
+    const ada = a[j.k];
+    const file = el("input", { type: "file", accept: "image/png,image/*" });
+    file.addEventListener("change", async () => {
+      const f = file.files[0];
+      if (!f) return;
+      try {
+        const { blob, dihapusLatar } = await prosesPng(f);
+        if (ADA_API && !DEMO) {
+          const r = await fetch(`${API_URL}/aset/${unit}/${j.k}`, {
+            method: "PUT",
+            headers: { Authorization: `Bearer ${await tokenAdmin()}`, "Content-Type": "image/png" },
+            body: blob,
+          });
+          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+        }
+        asetUnit[unit] = { ...(asetUnit[unit] || {}), [j.k]: { blob, url: URL.createObjectURL(blob) } };
+        ttdPos[j.k].pakai = true; simpanPosisi();
+        toast(`${j.nama} ${getUnit(unit).nama} tersimpan` + (dihapusLatar ? " (latar putih dihapus otomatis)" : ""));
+      } catch (e) {
+        console.error(e);
+        toast(`Gagal menyimpan ${j.nama.toLowerCase()}: ` + (e.message || e));
+      }
+      bangunAsetTtd(); segarkan();
+    });
+    const hapus = el("button", { type: "button", class: "aset-hapus", onclick: async () => {
+      if (!confirm(`Hapus ${j.nama.toLowerCase()} ${getUnit(unit).nama}?`)) return;
+      if (ADA_API && !DEMO) {
+        await fetch(`${API_URL}/aset/${unit}/${j.k}`, { method: "DELETE", headers: { Authorization: `Bearer ${await tokenAdmin()}` } }).catch(() => {});
+      }
+      asetUnit[unit] = { ...(asetUnit[unit] || {}), [j.k]: null };
+      bangunAsetTtd(); segarkan();
+    } }, "Hapus");
+    const pakai = el("input", { type: "checkbox" });
+    pakai.checked = p.pakai;
+    pakai.addEventListener("change", () => { p.pakai = pakai.checked; simpanPosisi(); segarkan(); });
+    const geser = (label, kunci, min, max) => {
+      const nilai = el("span", { class: "aset-nilai" }, `${p[kunci]} mm`);
+      const r = el("input", { type: "range", min, max, step: 1, value: p[kunci] });
+      r.addEventListener("input", () => { p[kunci] = +r.value; nilai.textContent = `${r.value} mm`; simpanPosisi(); segarkan(); });
+      return el("label", { class: "aset-geser" }, el("span", {}, label), r, nilai);
+    };
+    w.append(el("div", { class: "aset-kotak" + (ada ? "" : " kosong") },
+      el("div", { class: "aset-kepala" },
+        el("b", {}, j.nama),
+        ada ? el("label", { class: "aset-pakai" }, pakai, " Pakai di surat ini") : el("span", { class: "sub" }, "belum ada")),
+      el("div", { class: "aset-isi" },
+        ada ? el("img", { src: ada.url, alt: "" }) : el("div", { class: "aset-kosong" }, "PNG"),
+        el("label", { class: "aset-unggah" }, ada ? "Ganti" : "Unggah", file),
+        ada ? hapus : ""),
+      ...(ada ? [geser("Ukuran (lebar)", "lebar", 10, 80), geser("Kiri ↔ Kanan", "x", -50, 50), geser("Atas ↕ Bawah", "y", -25, 25)] : [])));
+  }
+}
+
+async function unggahTtdSurat(id, draf) {
+  const a = asetUnit[draf.unit] || {};
+  const token = await tokenAdmin();
+  for (const j of JENIS_TTD) {
+    if (!draf.ttdGambar?.[j.k] || !a[j.k]) continue;
+    const r = await fetch(`${API_URL}/lampiran/${encodeURIComponent(id)}/${j.k}`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "image/png" },
+      body: a[j.k].blob,
+    });
+    if (!r.ok) throw new Error("Gagal mengunggah " + j.nama.toLowerCase());
+  }
+}
+
+// Ambil salinan tanda tangan/stempel surat yang sudah terbit.
+async function muatTtd(s) {
+  const tg = s.ttdGambar || {};
+  if (!(tg.ttd || tg.stempel) || !ADA_API || DEMO) return {};
+  if (cacheTtd[s.id]) return cacheTtd[s.id];
+  const token = await tokenAdmin();
+  const hasil = {};
+  await Promise.all(JENIS_TTD.filter((j) => tg[j.k]).map(async (j) => {
+    const r = await fetch(`${API_URL}/lampiran/${encodeURIComponent(s.id)}/${j.k}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (r.ok) hasil[j.k] = URL.createObjectURL(await r.blob());
+  }));
+  return (cacheTtd[s.id] = hasil);
+}
+
 // ---------------------------------------------------------------- LAMPIRAN PDF
 const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
 const PDFLIB = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
@@ -247,7 +423,8 @@ async function gabungPdf(blobSurat, blobsLampiran) {
 async function cetak(surat) {
   const urls = surat._gambar || (await muatGambar(surat).catch(() => []));
   const halPdf = surat._halPdf || (await muatPdfLampiran(surat).catch(() => ({ hal: [] }))).hal;
-  $("cetak").innerHTML = renderSurat(surat, urls, halPdf);
+  const ttd = surat._ttd || (await muatTtd(surat).catch(() => ({})));
+  $("cetak").innerHTML = renderSurat(surat, urls, halPdf, { ttd });
   await Promise.all([...$("cetak").querySelectorAll("img")].map((i) =>
     i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; })));
   document.title = `${surat.nomor.replace(/\//g, "-")} ${getTemplate(surat.template).nama}`;
@@ -272,8 +449,9 @@ function muatSkrip(src) {
 // Membuat file PDF A4 dari tampilan surat (sama dengan pratinjau).
 async function buatPdf(surat) {
   await muatSkrip("https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js");
+  const ttd = surat._ttd || (await muatTtd(surat).catch(() => ({})));
   const wadah = $("pdf-kerja");
-  wadah.innerHTML = `<div class="pdf-isi">${renderSurat(surat, surat._gambar || [], [], { tanpaPdf: true })}</div>`;
+  wadah.innerHTML = `<div class="pdf-isi">${renderSurat(surat, surat._gambar || [], [], { tanpaPdf: true, ttd })}</div>`;
   const isiPdf = wadah.firstElementChild;
   await document.fonts?.ready;
   // Sedikit di bawah 297mm agar tidak muncul halaman kosong karena pembulatan.
@@ -444,6 +622,7 @@ function suratDariForm(id = "XXXX-XXXX-XXXX", nomor = null) {
       nip: $("f-ttd-nip").value.trim(),
     },
     mode_ttd: $("f-mode").value,
+    ttdGambar: ttdGambarDraf(),
     pdfPublik: $("f-pdf-publik").checked,
     lampiranHal: {
       judul: $("lamp-judul").value.trim(),
@@ -459,7 +638,7 @@ let _jeda;
 function segarkan() {
   clearTimeout(_jeda);
   _jeda = setTimeout(() => {
-    $("pratinjau").innerHTML = renderSurat(suratDariForm(), gambarDraf.map((g) => g.url), pdfDraf.map((f) => f.hal));
+    $("pratinjau").innerHTML = renderSurat(suratDariForm(), gambarDraf.map((g) => g.url), pdfDraf.map((f) => f.hal), { ttd: ttdUrlDraf() });
     pasSkala($("pratinjau-wrap"), $("pratinjau"));
   }, 120);
 }
@@ -534,27 +713,30 @@ async function terbitkan() {
     const urlGambar = gambarDraf.map((g) => g.url);
     const halPdf = pdfDraf.map((f) => f.hal);
     const blobPdf = pdfDraf.map((f) => f.blob);
-    suratAktif = { ...draf, id, nomor, _gambar: urlGambar, _halPdf: halPdf, _pdf: blobPdf };
+    const urlTtd = ttdUrlDraf();
+    suratAktif = { ...draf, id, nomor, _gambar: urlGambar, _halPdf: halPdf, _pdf: blobPdf, _ttd: urlTtd };
+    cacheTtd[id] = urlTtd;
     if (urlGambar.length) cacheGambar[id] = urlGambar;
     if (blobPdf.length) cachePdf[id] = { blobs: blobPdf, hal: halPdf };
     $("hasil-nomor").textContent = nomor;
     $("hasil-id").textContent = `Kode verifikasi: ${id}`;
     $("form-panel").classList.add("hidden");
     $("hasil-panel").classList.remove("hidden");
-    $("pratinjau").innerHTML = renderSurat(suratAktif, urlGambar, halPdf);
+    $("pratinjau").innerHTML = renderSurat(suratAktif, urlGambar, halPdf, { ttd: urlTtd });
     pasSkala($("pratinjau-wrap"), $("pratinjau"));
     $("f-urut").value = "";
     toast("Surat tersimpan");
 
-    if (gambarDraf.length || pdfDraf.length) {
+    if (gambarDraf.length || pdfDraf.length || draf.ttdGambar.ttd || draf.ttdGambar.stempel) {
       btn.textContent = "Mengunggah lampiran…";
       try {
         if (!ADA_API) throw new Error("API_URL belum diatur");
+        await unggahTtdSurat(id, draf);
         await unggahGambar(id);
         await unggahPdfLampiran(id);
       } catch (e) {
         console.error(e);
-        alert("Surat tersimpan, tetapi lampiran gagal diunggah: " + (e.message || e) +
+        alert("Surat tersimpan, tetapi lampiran/tanda tangan gagal diunggah: " + (e.message || e) +
           "\n\nCetak surat sekarang dari halaman ini agar lampiran ikut tercetak.");
       }
     }
@@ -638,15 +820,16 @@ function bukaModal(s) {
   suratAktif = s;
   $("modal-judul").textContent = `${s.nomor} · ${s.jenis}`;
   $("modal-cabut").classList.toggle("hidden", s.status === "dicabut");
-  $("modal-isi").innerHTML = renderSurat(s, cacheGambar[s.id] || [], cachePdf[s.id]?.hal || []);
+  $("modal-isi").innerHTML = renderSurat(s, cacheGambar[s.id] || [], cachePdf[s.id]?.hal || [], { ttd: cacheTtd[s.id] || {} });
   $("modal").classList.remove("hidden");
   pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
   const perluGambar = (s.lampiranHal?.gambar || []).length && !cacheGambar[s.id];
   const perluPdf = (s.lampiranHal?.pdf || []).length && !cachePdf[s.id];
-  if (perluGambar || perluPdf) {
-    Promise.all([muatGambar(s).catch(() => []), muatPdfLampiran(s).catch(() => ({ hal: [] }))]).then(([urls, p]) => {
+  const perluTtd = (s.ttdGambar?.ttd || s.ttdGambar?.stempel) && !cacheTtd[s.id];
+  if (perluGambar || perluPdf || perluTtd) {
+    Promise.all([muatGambar(s).catch(() => []), muatPdfLampiran(s).catch(() => ({ hal: [] })), muatTtd(s).catch(() => ({}))]).then(([urls, p, ttd]) => {
       if (suratAktif !== s) return;
-      $("modal-isi").innerHTML = renderSurat(s, urls, p.hal);
+      $("modal-isi").innerHTML = renderSurat(s, urls, p.hal, { ttd });
       pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
     });
   }
@@ -734,6 +917,7 @@ async function mulaiFirebase() {
       return;
     }
     tampilkanApp(user.email);
+    gantiUnitTtd();
   });
 }
 
@@ -742,7 +926,8 @@ isiPilihan();
 bangunField();
 cekSemuaAset(UNITS.map((u) => u.kode)).then(segarkan);
 
-$("f-unit").addEventListener("change", () => { isiPenandatangan(); segarkan(); });
+$("f-unit").addEventListener("change", () => { isiPenandatangan(); gantiUnitTtd(); segarkan(); });
+bangunAsetTtd();
 $("f-template").addEventListener("change", bangunField);
 ["f-tanggal", "f-urut", "f-ttd-nama", "f-ttd-jabatan", "f-ttd-nip", "f-mode"].forEach((id) =>
   $(id).addEventListener("input", segarkan)

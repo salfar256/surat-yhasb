@@ -66,7 +66,12 @@
 .ttd-wrap { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 14pt; page-break-inside: avoid; break-inside: avoid; }
 .ttd-qr-kiri { width: 45mm; text-align: center; font-size: 8pt; }
 .ttd { width: 75mm; }
-.ttd-ruang { height: 28mm; display: flex; align-items: center; }
+.ttd-ruang { height: 28mm; display: flex; align-items: center; position: relative; }
+.ttd-img { position: absolute; transform: translateY(-50%); height: auto; max-width: none; pointer-events: none; }
+.ttd-ttd { z-index: 1; }
+.ttd-stempel { z-index: 2; opacity: .92; }
+.ttd-memuat { aspect-ratio: 2 / 1; border: 1px dashed #bbb; }
+.ttd-stempel.ttd-memuat { aspect-ratio: 1; border-radius: 50%; }
 .ttd-nama { font-weight: bold; text-decoration: underline; }
 .qr svg { width: 26mm; height: 26mm; display: block; }
 .ttd-qr-kiri .qr svg { margin: 0 auto 2pt; }

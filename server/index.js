@@ -3,6 +3,7 @@
 //   PUT  /pdf/:id          (admin)  unggah PDF surat  -> surat/<id>.pdf
 //   GET  /pdf/:id/link     (admin)  link unduh sementara untuk arsip
 //   PUT/GET /lampiran/:id/:n (admin) gambar lampiran surat (n=1..10) atau PDF lampiran (n=p1..p5)
+//   PUT/GET/DELETE /aset/:unit/:jenis (admin) tanda tangan/stempel PNG per unit (jenis = ttd|stempel)
 //   GET  /berkas/:id       (publik) isi PDF untuk pratinjau di halaman verifikasi
 //   GET  /lihat/:id        (publik) buka PDF dari halaman verifikasi,
 //                                   hanya jika verifikasi/<id>.pdfPublik == true
@@ -12,7 +13,7 @@
 // Kunci bucket hanya ada di server ini, tidak pernah dikirim ke browser.
 
 import http from "node:http";
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
@@ -105,7 +106,7 @@ function cors(req, res) {
   if (o && (ORIGINS.includes(o) || ORIGINS.includes("*"))) {
     res.setHeader("Access-Control-Allow-Origin", o);
     res.setHeader("Vary", "Origin");
-    res.setHeader("Access-Control-Allow-Methods", "GET, PUT, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, PUT, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
     res.setHeader("Access-Control-Max-Age", "86400");
   }
@@ -149,13 +150,15 @@ const server = http.createServer(async (req, res) => {
 
     // PUT /lampiran/:id/:n (admin) dan GET /lampiran/:id/:n (admin): gambar lampiran surat
     if (bagian[0] === "lampiran" && bagian.length === 3 && (req.method === "PUT" || req.method === "GET")) {
-      // :n = 1..10 untuk gambar, p1..p5 untuk file PDF lampiran
+      // :n = 1..10 untuk gambar, p1..p5 untuk file PDF lampiran,
+      // atau ttd/stempel untuk salinan gambar tanda tangan & stempel pada surat ini
       const id = bagian[1];
       const pdf = /^p\d+$/.test(bagian[2]);
+      const ttd = bagian[2] === "ttd" || bagian[2] === "stempel";
       const n = Number(pdf ? bagian[2].slice(1) : bagian[2]);
-      if (!POLA_ID.test(id) || !Number.isInteger(n) || n < 1 || n > (pdf ? 5 : 10)) throw new Galat(400, "Alamat tidak valid");
+      if (!POLA_ID.test(id) || (!ttd && (!Number.isInteger(n) || n < 1 || n > (pdf ? 5 : 10)))) throw new Galat(400, "Alamat tidak valid");
       await cekAdmin(req);
-      const kunciGambar = pdf ? `lampiran/${id}/${n}.pdf` : `lampiran/${id}/${n}.jpg`;
+      const kunciGambar = ttd ? `lampiran/${id}/${bagian[2]}.png` : pdf ? `lampiran/${id}/${n}.pdf` : `lampiran/${id}/${n}.jpg`;
       if (req.method === "PUT") {
         const isi = await bacaBody(req);
         let tipe;
@@ -179,6 +182,34 @@ const server = http.createServer(async (req, res) => {
         throw e;
       }
       res.writeHead(200, { "Content-Type": obj.ContentType || "image/jpeg", "Cache-Control": "private, max-age=3600" });
+      for await (const potong of obj.Body) res.write(potong);
+      return res.end();
+    }
+
+    // PUT/GET/DELETE /aset/:unit/:jenis (admin): tanda tangan & stempel PNG yang dipakai ulang per unit
+    if (bagian[0] === "aset" && bagian.length === 3 && ["PUT", "GET", "DELETE"].includes(req.method)) {
+      const [, unit, jenis] = bagian;
+      if (!/^[A-Z]{2,8}$/.test(unit) || !["ttd", "stempel"].includes(jenis)) throw new Galat(400, "Alamat tidak valid");
+      await cekAdmin(req);
+      const k = `aset/${unit}/${jenis}.png`;
+      if (req.method === "PUT") {
+        const isi = await bacaBody(req);
+        if (isi.subarray(0, 4).toString("hex") !== "89504e47") throw new Galat(400, "Bukan file PNG");
+        await s3.send(new PutObjectCommand({ Bucket: BUCKET, Key: k, Body: isi, ContentType: "image/png" }));
+        return json(res, 200, { ok: true });
+      }
+      if (req.method === "DELETE") {
+        await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: k }));
+        return json(res, 200, { ok: true });
+      }
+      let obj;
+      try {
+        obj = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: k }));
+      } catch (e) {
+        if (e?.$metadata?.httpStatusCode === 404 || e?.name === "NoSuchKey") throw new Galat(404, "Belum ada");
+        throw e;
+      }
+      res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
       for await (const potong of obj.Body) res.write(potong);
       return res.end();
     }

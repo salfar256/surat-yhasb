@@ -84,15 +84,27 @@ function kop(unit) {
   </div>`;
 }
 
-function blokTtd(s, unit, qr) {
-  const basah = s.mode_ttd === "basah";
+// Gambar tanda tangan/stempel. g = { lebar, x, y } dalam mm, relatif terhadap ruang tanda tangan.
+function gambarTtd(jenis, g, url) {
+  if (!g) return "";
+  const gaya = `width:${Number(g.lebar) || 40}mm;left:${Number(g.x) || 0}mm;top:${14 + (Number(g.y) || 0)}mm`;
+  return url
+    ? `<img class="ttd-img ttd-${jenis}" src="${url}" alt="" style="${gaya}">`
+    : `<div class="ttd-img ttd-${jenis} ttd-memuat" style="${gaya}"></div>`;
+}
+
+function blokTtd(s, unit, qr, urlTtd = {}) {
+  const tg = s.ttdGambar || {};
+  const adaGambar = Boolean(tg.ttd || tg.stempel);
+  // QR pindah ke kiri bila ada tanda tangan basah atau gambar tanda tangan/stempel.
+  const qrKiri = s.mode_ttd === "basah" || adaGambar;
   return `
   <div class="ttd-wrap">
-    <div class="ttd-qr-kiri">${basah ? `<div class="qr">${qr}</div><div class="qr-ket">Pindai untuk<br>cek keaslian</div>` : ""}</div>
+    <div class="ttd-qr-kiri">${qrKiri ? `<div class="qr">${qr}</div><div class="qr-ket">Pindai untuk<br>cek keaslian</div>` : ""}</div>
     <div class="ttd">
       <div>${esc(unit.kota)}, ${tglIndo(s.tanggal)}</div>
       <div>${esc(s.ttd.jabatan)},</div>
-      <div class="ttd-ruang">${basah ? "" : `<div class="qr">${qr}</div>`}</div>
+      <div class="ttd-ruang">${qrKiri ? "" : `<div class="qr">${qr}</div>`}${gambarTtd("ttd", tg.ttd, urlTtd.ttd)}${gambarTtd("stempel", tg.stempel, urlTtd.stempel)}</div>
       <div class="ttd-nama">${esc(s.ttd.nama)}</div>
       ${s.ttd.nip ? `<div>${esc(s.ttd.nip)}</div>` : ""}
     </div>
@@ -209,7 +221,7 @@ export function renderSurat(s, urlGambar = [], halPdf = [], opsi = {}) {
     ${kop(unit)}
     ${kepala}
     <div class="isi">${t.body(d, ctx)}</div>
-    ${blokTtd(s, unit, qr)}
+    ${blokTtd(s, unit, qr, opsi.ttd)}
     <footer class="kaki">
       Keaslian dokumen ini dapat diperiksa dengan memindai kode QR atau membuka
       <b>${esc(VERIFY_URL.replace(/^https?:\/\//, ""))}</b> dengan kode <b>${esc(s.id)}</b>.

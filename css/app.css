@@ -116,3 +116,20 @@ details.lampiran-form .sub { font-size: 12px; color: #667085; margin: 2px 0 6px;
 .pdf-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-item small { color: #667085; }
 .pdf-item button { border: 0; background: #fde8e8; color: #b42318; border-radius: 6px; width: 24px; height: 24px; cursor: pointer; }
+/* Tanda tangan & stempel */
+.aset-ttd { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 640px) { .aset-ttd { grid-template-columns: 1fr; } }
+.aset-kotak { border: 1px solid #dde3df; border-radius: 10px; padding: 8px 10px; background: #fff; }
+.aset-kepala { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 6px; }
+.aset-pakai { display: flex; align-items: center; gap: 4px; font-weight: 400; font-size: 12px; margin: 0; }
+.aset-pakai input { width: auto; margin: 0; }
+.aset-isi { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.aset-isi img, .aset-kosong { width: 70px; height: 44px; object-fit: contain; border: 1px dashed #c9d2cc; border-radius: 6px;
+  background: repeating-conic-gradient(#f1f3f2 0% 25%, #fff 0% 50%) 50% / 12px 12px; }
+.aset-kosong { display: flex; align-items: center; justify-content: center; color: #98a2b3; font-size: 11px; }
+.aset-unggah { position: relative; overflow: hidden; display: inline-block; padding: 5px 10px; border-radius: 6px; background: var(--hijau); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; margin: 0; }
+.aset-unggah input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.aset-hapus { border: 0; background: #fde8e8; color: #b42318; border-radius: 6px; padding: 5px 8px; font-size: 12px; cursor: pointer; }
+.aset-geser { display: grid; grid-template-columns: 92px 1fr 44px; align-items: center; gap: 6px; font-size: 12px; font-weight: 400; margin: 2px 0; }
+.aset-geser input { padding: 0; margin: 0; }
+.aset-nilai { text-align: right; color: #667085; }
