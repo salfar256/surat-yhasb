@@ -171,6 +171,39 @@ export const TEMPLATES = [
   },
 
   // 5. IZIN / DISPENSASI
+  // UNDANGAN RAPAT
+  {
+    id: "undangan_rapat",
+    nama: "Surat Undangan Rapat",
+    layout: "formal",
+    perihal: "Undangan Rapat",
+    fields: [
+      { ...F.kepada, placeholder: "Bapak/Ibu Dewan Guru dan Tenaga Kependidikan\ndi Tempat", default: "Bapak/Ibu Dewan Guru dan Tenaga Kependidikan\ndi Tempat" },
+      F.lampiran,
+      { key: "rapat", label: "Nama rapat", type: "text", required: true, placeholder: "Rapat Evaluasi Kegiatan Belajar Mengajar Semester Ganjil" },
+      F.tanggal_acara, F.waktu, F.waktu_selesai, F.tempat,
+      { key: "agenda", label: "Agenda rapat (satu agenda per baris)", type: "textarea", rows: 4, placeholder: "Evaluasi KBM semester ganjil\nPersiapan Penilaian Akhir Semester\nLain-lain" },
+      { key: "catatan", label: "Catatan (opsional)", type: "textarea", rows: 2, placeholder: "Dimohon membawa laptop dan data nilai masing-masing." },
+    ],
+    body(d) {
+      const agenda = String(d.agenda || "").split("\n").map((x) => x.trim()).filter(Boolean);
+      return `
+        ${SALAM_BUKA}
+        <p>Puji syukur kita panjatkan ke hadirat Allah SWT. Shalawat dan salam semoga tercurah kepada Nabi Muhammad SAW. Sehubungan dengan akan dilaksanakannya ${esc(d.rapat || "rapat")}, dengan ini kami mengundang Bapak/Ibu untuk hadir pada:</p>
+        ${rincian([
+          ["Hari, tanggal", d.tanggal_acara ? hariTglIndo(d.tanggal_acara) : ""],
+          ["Waktu", d.waktu ? `${d.waktu} WIB s.d. ${d.waktu_selesai || "selesai"}` : ""],
+          ["Tempat", d.tempat],
+          ["Acara", d.rapat],
+        ])}
+        ${agenda.length ? `<p>Adapun agenda rapat adalah sebagai berikut:</p><ol class="agenda">${agenda.map((a) => `<li>${esc(a)}</li>`).join("")}</ol>` : ""}
+        ${paragraf(d.catatan)}
+        <p>Mengingat pentingnya rapat tersebut, kami mengharap Bapak/Ibu dapat hadir tepat waktu. Atas perhatian dan kehadirannya kami ucapkan terima kasih.</p>
+        ${SALAM_TUTUP}`;
+    },
+    ringkas: (d) => `Undangan rapat: ${d.rapat || "-"}${d.tanggal_acara ? `, ${tglIndo(d.tanggal_acara)}` : ""}`,
+  },
+
   {
     id: "dispensasi",
     nama: "Surat Izin / Dispensasi",

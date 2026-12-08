@@ -45,7 +45,7 @@ export const UNITS = [
     alamat: ALAMAT,
     kontak: "ibnuaqileducationcenter.id",
     kota: "Bogor",
-    pimpinan: { nama: "", jabatan: "Kepala Sekolah", nip: "" },
+    pimpinan: { nama: "Ade Irawan, S.Pd.I.", jabatan: "Kepala Sekolah", nip: "" },
   },
   {
     kode: "SMK",
@@ -56,7 +56,7 @@ export const UNITS = [
     alamat: ALAMAT,
     kontak: "ibnuaqileducationcenter.id",
     kota: "Bogor",
-    pimpinan: { nama: "", jabatan: "Kepala Sekolah", nip: "" },
+    pimpinan: { nama: "Hj. Eva Fauziah, M.Pd.", jabatan: "Kepala Sekolah", nip: "" },
   },
   {
     kode: "MI",
@@ -67,7 +67,7 @@ export const UNITS = [
     alamat: ALAMAT,
     kontak: "ibnuaqileducationcenter.id",
     kota: "Bogor",
-    pimpinan: { nama: "", jabatan: "Kepala Madrasah", nip: "" },
+    pimpinan: { nama: "Dr. Hj. Fuzna Nur Aqilah, M.Pd.", jabatan: "Kepala Madrasah", nip: "" },
   },
   {
     kode: "SDIT",
@@ -90,7 +90,7 @@ export const UNITS = [
     alamat: ALAMAT,
     kontak: "ibnuaqileducationcenter.id",
     kota: "Bogor",
-    pimpinan: { nama: "", jabatan: "Mudir", nip: "" },
+    pimpinan: { nama: "Hj. Mia Hamidiyah, S.Sos., M.M.", jabatan: "Pengasuh Ma'had", nip: "" },
   },
   {
     kode: "KBIHU",
@@ -113,7 +113,7 @@ export const UNITS = [
     alamat: ALAMAT,
     kontak: "ibnuaqileducationcenter.id",
     kota: "Bogor",
-    pimpinan: { nama: "Hj. Mia Hamidiyah, S.Sos., M.M.", jabatan: "Kepala TK", nip: "" },
+    pimpinan: { nama: "Hj. Mia Hamidiyah, S.Sos., M.M.", jabatan: "Kepala Sekolah", nip: "" },
   },
 ];
 

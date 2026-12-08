@@ -99,3 +99,6 @@
   .kaki { position: static; margin-top: 18pt; }
   .surat.dicabut::after { position: fixed; }
 }
+
+.surat ol.agenda { margin: 0 0 8pt 1.2em; padding-left: 1.4em; }
+.surat ol.agenda li { margin-bottom: 2pt; }
