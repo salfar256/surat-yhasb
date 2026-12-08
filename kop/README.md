@@ -1,6 +1,7 @@
 # Folder kop surat
 
-Kop surat dibuat otomatis dari teks di `js/units.js` dan logo di folder ini.
+Kop surat memakai gambar kop utuh `<KODE>.png` (YYS, SMA, SMP, SMK, MI, SDIT, MDIIA, KBIHU, TK).
+Jika gambar kop sebuah unit dihapus, aplikasi kembali ke kop otomatis dari teks `js/units.js` dan logo di bawah.
 
 | Nama file | Fungsi |
 |-----------|--------|
