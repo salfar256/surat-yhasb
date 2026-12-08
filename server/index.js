@@ -2,6 +2,7 @@
 //
 //   PUT  /pdf/:id          (admin)  unggah PDF surat  -> surat/<id>.pdf
 //   GET  /pdf/:id/link     (admin)  link unduh sementara untuk arsip
+//   GET  /berkas/:id       (publik) isi PDF untuk pratinjau di halaman verifikasi
 //   GET  /lihat/:id        (publik) buka PDF dari halaman verifikasi,
 //                                   hanya jika verifikasi/<id>.pdfPublik == true
 //                                   dan surat belum dicabut
@@ -154,16 +155,36 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { url: await linkUnduh(id, 600) });
     }
 
-    // GET /lihat/:id (publik)
-    if (req.method === "GET" && bagian[0] === "lihat" && bagian.length === 2) {
+    // GET /lihat/:id (publik)  -> alihkan ke link PDF sementara
+    // GET /berkas/:id (publik) -> isi PDF langsung (untuk pratinjau di halaman verifikasi)
+    if (req.method === "GET" && (bagian[0] === "lihat" || bagian[0] === "berkas") && bagian.length === 2) {
       const id = String(bagian[1]).toUpperCase();
-      if (!POLA_ID.test(id)) return halaman(res, 400, "Kode tidak valid", "Format kode verifikasi tidak dikenali.");
+      const tolak = (status, judul, pesan) =>
+        bagian[0] === "lihat" ? halaman(res, status, judul, pesan) : json(res, status, { error: judul });
+      if (!POLA_ID.test(id)) return tolak(400, "Kode tidak valid", "Format kode verifikasi tidak dikenali.");
       const v = await bacaVerifikasi(id);
-      if (!v) return halaman(res, 404, "Surat tidak terdaftar", "Kode ini tidak ada dalam arsip resmi.");
-      if (v.status === "dicabut") return halaman(res, 410, "Surat sudah dicabut", "Salinan surat ini tidak ditampilkan lagi.");
-      if (!v.pdfPublik) return halaman(res, 403, "Salinan tidak ditampilkan", "Salinan surat ini tidak dibuka untuk umum. Data keasliannya tetap bisa dilihat di halaman verifikasi.");
-      if (!(await adaFile(id))) return halaman(res, 404, "Salinan belum tersedia", "PDF surat ini belum tersimpan.");
-      res.writeHead(302, { Location: await linkUnduh(id, 300), "Cache-Control": "no-store" });
+      if (!v) return tolak(404, "Surat tidak terdaftar", "Kode ini tidak ada dalam arsip resmi.");
+      if (v.status === "dicabut") return tolak(410, "Surat sudah dicabut", "Salinan surat ini tidak ditampilkan lagi.");
+      if (!v.pdfPublik) return tolak(403, "Salinan tidak ditampilkan", "Salinan surat ini tidak dibuka untuk umum. Data keasliannya tetap bisa dilihat di halaman verifikasi.");
+      if (bagian[0] === "lihat") {
+        if (!(await adaFile(id))) return tolak(404, "Salinan belum tersedia", "PDF surat ini belum tersimpan.");
+        res.writeHead(302, { Location: await linkUnduh(id, 300), "Cache-Control": "no-store" });
+        return res.end();
+      }
+      let obj;
+      try {
+        obj = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: kunci(id) }));
+      } catch (e) {
+        if (e?.$metadata?.httpStatusCode === 404 || e?.name === "NoSuchKey") return tolak(404, "Salinan belum tersedia");
+        throw e;
+      }
+      res.writeHead(200, {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `inline; filename="surat-${id}.pdf"`,
+        "Cache-Control": "private, max-age=300",
+        ...(obj.ContentLength ? { "Content-Length": String(obj.ContentLength) } : {}),
+      });
+      for await (const potong of obj.Body) res.write(potong);
       return res.end();
     }
 

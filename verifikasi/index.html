@@ -14,7 +14,7 @@
     body { margin: 0; min-height: 100vh; background: #f4f6f5; color: #1d2939;
       font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       display: flex; flex-direction: column; align-items: center; padding: 20px 14px; }
-    .kartu { width: 100%; max-width: 460px; background: #fff; border-radius: 18px;
+    .kartu { width: 100%; max-width: 520px; background: #fff; border-radius: 18px;
       box-shadow: 0 4px 24px rgba(0,0,0,.07); overflow: hidden; }
     .atas { padding: 22px 20px; text-align: center; color: #fff; }
     .atas .ikon { font-size: 54px; line-height: 1; }
@@ -37,6 +37,22 @@
     .tombol-pdf { display: inline-block; padding: 10px 16px; border-radius: 10px; background: #0f6b4f; color: #fff; text-decoration: none; font-weight: 600; }
     .logo-web { display: block; margin: 4px 0 16px; }
     .logo-web img { height: 48px; width: auto; display: block; }
+    .tombol-scan { width: 100%; margin-top: 12px; padding: 13px; font-size: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .tombol-garis { background: #fff; color: #0f6b4f; border: 1px solid #0f6b4f; }
+    .atau { text-align: center; font-size: 12px; color: #98a2b3; margin: 10px 0 0; }
+    .scan { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; color: #fff; }
+    .scan.hidden { display: none; }
+    .scan-bingkai { position: relative; width: min(86vw, 380px); aspect-ratio: 1; border-radius: 18px; overflow: hidden; background: #000; }
+    .scan-bingkai video { width: 100%; height: 100%; object-fit: cover; }
+    .scan-bingkai::after { content: ""; position: absolute; inset: 14%; border: 3px solid #d4af37; border-radius: 14px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); }
+    .scan p { margin: 14px 0; text-align: center; font-size: 14px; opacity: .9; max-width: 380px; }
+    .scan button { background: #fff; color: #1d2939; }
+    .pdf-wrap { margin-top: 14px; border: 1px solid #eaecf0; border-radius: 12px; overflow: hidden; background: #f2f4f7; }
+    .pdf-judul { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border-bottom: 1px solid #eaecf0; font-size: 14px; font-weight: 600; }
+    .pdf-judul a { font-size: 13px; color: #0f6b4f; font-weight: 600; text-decoration: none; white-space: nowrap; }
+    .pdf-halaman { padding: 8px; display: grid; gap: 8px; min-height: 120px; }
+    .pdf-halaman canvas { width: 100%; height: auto; display: block; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+    .pdf-ket { font-size: 13px; color: #667085; text-align: center; padding: 30px 10px; }
     footer { margin-top: 16px; font-size: 12px; color: #667085; text-align: center; }
     footer a { color: #0f6b4f; }
   </style>
@@ -50,6 +66,11 @@
       <p id="sub">Mohon tunggu sebentar</p>
     </div>
     <div class="isi" id="isi"></div>
+  </div>
+  <div class="scan hidden" id="scan">
+    <div class="scan-bingkai"><video id="scan-video" playsinline muted></video></div>
+    <p id="scan-pesan">Arahkan kamera ke kode QR di surat</p>
+    <button type="button" id="scan-tutup">Tutup</button>
   </div>
   <footer>
     Layanan verifikasi surat resmi<br>
@@ -71,9 +92,14 @@
       $("isi").innerHTML = isiHtml;
     }
 
+    const tombolScan = (teks = "📷 Pindai QR Surat", kelas = "") =>
+      `<button type="button" class="tombol-scan ${kelas}" data-scan>${teks}</button>`;
+
     function formCari(nilai = "") {
       return `
-        <p style="margin:0">Masukkan kode verifikasi yang tercetak di bagian bawah surat:</p>
+        ${tombolScan()}
+        <p class="atau">atau ketik kode verifikasi</p>
+        <p style="margin:6px 0 0;font-size:14px;color:#475467">Kode tercetak di bagian bawah surat:</p>
         <form onsubmit="event.preventDefault(); location.search='?id='+encodeURIComponent(this.kode.value.trim().toUpperCase())">
           <input name="kode" placeholder="XXXX-XXXX-XXXX" value="${esc(nilai)}" autocomplete="off">
           <button>Periksa</button>
@@ -98,13 +124,128 @@
     }
 
     const id = (new URLSearchParams(location.search).get("id") || "").trim().toUpperCase();
+    const ADA_API = /^https:\/\//.test(API_URL || "");
+    const POLA = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+
+    // ---------- Pratinjau PDF asli (pdf.js) ----------
+    async function tampilkanPdf(kode) {
+      const wadah = $("pdf-halaman");
+      try {
+        const r = await fetch(`${API_URL}/berkas/${encodeURIComponent(kode)}`);
+        if (!r.ok) {
+          const pesan = (await r.json().catch(() => ({}))).error || "Salinan belum tersedia";
+          wadah.innerHTML = `<div class="pdf-ket">${esc(pesan)}.</div>`;
+          return;
+        }
+        const data = await r.arrayBuffer();
+        const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs");
+        pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+        const doc = await pdfjs.getDocument({ data }).promise;
+        wadah.innerHTML = "";
+        const skala = Math.min(3, (window.devicePixelRatio || 1) * 1.5);
+        for (let i = 1; i <= doc.numPages; i++) {
+          const hal = await doc.getPage(i);
+          const vp = hal.getViewport({ scale: skala });
+          const c = document.createElement("canvas");
+          c.width = vp.width; c.height = vp.height;
+          wadah.append(c);
+          await hal.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+        }
+      } catch (e) {
+        console.error(e);
+        wadah.innerHTML = `<div class="pdf-ket">Pratinjau tidak bisa dimuat. Gunakan tombol "Buka / unduh PDF".</div>`;
+      }
+    }
+
+    // ---------- Pemindai QR ----------
+    let aliran = null, jalan = false;
+    function kodeDari(teks) {
+      teks = String(teks || "").trim();
+      try {
+        const u = new URL(teks);
+        const k = (u.searchParams.get("id") || "").trim().toUpperCase();
+        if (POLA.test(k)) return k;
+      } catch {}
+      const m = teks.toUpperCase().match(/[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/);
+      return m ? m[0] : null;
+    }
+    function muatSkrip(src) {
+      return new Promise((ok, gagal) => {
+        const s = document.createElement("script");
+        s.src = src; s.onload = ok; s.onerror = gagal;
+        document.head.append(s);
+      });
+    }
+    function tutupScan() {
+      jalan = false;
+      aliran?.getTracks().forEach((t) => t.stop());
+      aliran = null;
+      $("scan").classList.add("hidden");
+    }
+    async function bukaScan() {
+      $("scan").classList.remove("hidden");
+      $("scan-pesan").textContent = "Arahkan kamera ke kode QR di surat";
+      if (!navigator.mediaDevices?.getUserMedia) {
+        $("scan-pesan").textContent = "Browser ini tidak mendukung kamera. Gunakan aplikasi kamera HP untuk memindai QR, atau ketik kodenya.";
+        return;
+      }
+      try {
+        aliran = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      } catch (e) {
+        $("scan-pesan").textContent = "Kamera tidak bisa dibuka. Izinkan akses kamera di browser, lalu coba lagi.";
+        return;
+      }
+      const video = $("scan-video");
+      video.srcObject = aliran;
+      await video.play();
+      let detektor = null;
+      if ("BarcodeDetector" in window) {
+        try { detektor = new BarcodeDetector({ formats: ["qr_code"] }); } catch {}
+      }
+      if (!detektor) await muatSkrip("https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js");
+      const kanvas = document.createElement("canvas");
+      const ctx = kanvas.getContext("2d", { willReadFrequently: true });
+      jalan = true;
+      const putar = async () => {
+        if (!jalan) return;
+        let hasil = null;
+        try {
+          if (video.readyState >= 2) {
+            if (detektor) {
+              const kode = await detektor.detect(video);
+              hasil = kode[0]?.rawValue;
+            } else {
+              const w = video.videoWidth, h = video.videoHeight;
+              const s = Math.min(1, 640 / Math.max(w, h));
+              kanvas.width = w * s; kanvas.height = h * s;
+              ctx.drawImage(video, 0, 0, kanvas.width, kanvas.height);
+              const img = ctx.getImageData(0, 0, kanvas.width, kanvas.height);
+              hasil = globalThis.jsQR(img.data, img.width, img.height)?.data;
+            }
+          }
+        } catch {}
+        if (hasil) {
+          const kode = kodeDari(hasil);
+          if (kode) {
+            tutupScan();
+            location.search = "?id=" + encodeURIComponent(kode);
+            return;
+          }
+          $("scan-pesan").textContent = "QR ini bukan QR surat e-Surat YHASB.";
+        }
+        requestAnimationFrame(putar);
+      };
+      putar();
+    }
+    document.addEventListener("click", (e) => { if (e.target.closest("[data-scan]")) bukaScan(); });
+    $("scan-tutup").onclick = tutupScan;
 
     async function periksa() {
       if (!id) {
         tampil("muat", "🔎", "Verifikasi Surat", "Ibnu Aqil Education Center", formCari());
         return;
       }
-      if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(id)) {
+      if (!POLA.test(id)) {
         tampil("palsu", "❌", "Kode tidak valid", "Format kode verifikasi tidak dikenali", formCari(id));
         return;
       }
@@ -127,15 +268,17 @@
         const v = snap.data();
         if (v.status === "dicabut") {
           tampil("cabut", "⚠️", "SURAT SUDAH DICABUT", "Surat ini pernah diterbitkan tetapi tidak berlaku lagi",
-            rincian(v, id) + `<div class="catatan"><b>Alasan pencabutan:</b> ${esc(v.alasanCabut || "-")}</div>`);
+            rincian(v, id) + `<div class="catatan"><b>Alasan pencabutan:</b> ${esc(v.alasanCabut || "-")}</div>` + tombolScan("📷 Pindai surat lain", "tombol-garis"));
           return;
         }
         tampil("asli", "✅", "SURAT ASLI", `Diterbitkan resmi oleh ${v.unit}`,
           rincian(v, id) +
-          (v.pdfPublik && /^https:\/\//.test(API_URL || "")
-            ? `<p style="text-align:center;margin:14px 0"><a class="tombol-pdf" href="${API_URL}/lihat/${encodeURIComponent(id)}" target="_blank" rel="noopener">📄 Lihat surat asli (PDF)</a></p>`
+          `<div class="catatan"><b>Penting:</b> cocokkan nomor, perihal, dan nama di atas dengan surat yang Anda pegang. Jika ada yang berbeda, surat tersebut kemungkinan telah dipalsukan.</div>` +
+          (v.pdfPublik && ADA_API
+            ? `<div class="pdf-wrap"><div class="pdf-judul"><span>📄 Surat asli</span><a href="${API_URL}/lihat/${encodeURIComponent(id)}" target="_blank" rel="noopener">Buka / unduh PDF ↗</a></div><div class="pdf-halaman" id="pdf-halaman"><div class="pdf-ket">Memuat surat asli…</div></div></div>`
             : "") +
-          `<div class="catatan"><b>Penting:</b> cocokkan nomor, perihal, dan nama di atas dengan surat yang Anda pegang. Jika ada yang berbeda, surat tersebut kemungkinan telah dipalsukan.</div>`);
+          tombolScan("📷 Pindai surat lain", "tombol-garis"));
+        if (v.pdfPublik && ADA_API) tampilkanPdf(id);
       } catch (e) {
         console.error(e);
         tampil("muat", "📶", "Gagal memeriksa", "Periksa koneksi internet lalu muat ulang halaman", "");
