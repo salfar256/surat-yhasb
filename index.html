@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>e-Surat YHASB</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <meta name="theme-color" content="#064a33">
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/surat.css">
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
@@ -17,7 +21,7 @@
 
   <!-- LOGIN -->
   <section id="v-login" class="login hidden">
-    <h2>e-Surat YHASB</h2>
+    <h2><img class="logo-login" src="img/logo-esurat.png" alt="e-Surat YHASB"></h2>
     <p>Aplikasi pembuatan surat dan QR tanda tangan<br>Yayasan Haji Agus Salim Bogor</p>
     <form id="form-login" class="form-login">
       <input type="email" id="login-email" placeholder="Email" autocomplete="username" required>
@@ -32,7 +36,7 @@
   <!-- APLIKASI -->
   <div id="v-app" class="hidden">
     <header class="atas">
-      <h1>e-Surat YHASB</h1>
+      <h1><img class="logo-atas" src="img/logo-esurat.png" alt="e-Surat YHASB"></h1>
       <button class="tab aktif" data-tab="buat">Buat Surat</button>
       <button class="tab" data-tab="arsip">Arsip</button>
       <span class="user" id="user-email"></span>
