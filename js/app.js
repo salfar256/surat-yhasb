@@ -93,7 +93,8 @@ async function buatPdf(surat) {
     return await globalThis.html2pdf().set({
       margin: 0,
       image: { type: "jpeg", quality: 0.95 },
-      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#fff" },
+      // scrollX/scrollY 0: tanpa ini, isi surat bergeser jika halaman sedang tergulir.
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#fff", scrollX: 0, scrollY: 0 },
       jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
       pagebreak: { mode: ["css", "legacy"] },
     }).from(lembar).outputPdf("blob");
@@ -119,32 +120,6 @@ async function simpanPdf(surat) {
   await fb.fs.updateDoc(fb.fs.doc(fb.db, "surat", surat.id), { pdf: true });
   surat.pdf = true;
   return true;
-}
-
-// Buka PDF tersimpan; jika belum ada, buat dan simpan dulu.
-async function bukaPdf(surat) {
-  if (!ADA_API || DEMO) {
-    alert("Penyimpanan PDF belum diatur (API_URL di js/config.js).");
-    return;
-  }
-  const jendela = window.open("", "_blank");
-  try {
-    const minta = async () => fetch(`${API_URL}/pdf/${encodeURIComponent(surat.id)}/link`, {
-      headers: { Authorization: `Bearer ${await tokenAdmin()}` },
-    });
-    let r = await minta();
-    if (r.status === 404) {
-      toast("PDF belum tersimpan, sedang dibuat…");
-      await simpanPdf(surat);
-      r = await minta();
-    }
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
-    const { url } = await r.json();
-    if (jendela) jendela.location = url; else location.href = url;
-  } catch (e) {
-    jendela?.close();
-    alert("Gagal membuka PDF: " + (e.message || e));
-  }
 }
 
 async function salinLink(id) {
@@ -360,7 +335,7 @@ async function terbitkan() {
         $("hasil-pdf").textContent = "PDF tersimpan di arsip.";
       } catch (e) {
         console.error(e);
-        $("hasil-pdf").textContent = "PDF belum tersimpan (" + (e.message || e) + "). Klik \"Unduh PDF tersimpan\" untuk mencoba lagi.";
+        $("hasil-pdf").textContent = "Salinan PDF untuk halaman verifikasi belum tersimpan (" + (e.message || e) + "). Surat tetap sah dan bisa dicetak.";
       }
     }
   } catch (e) {
@@ -532,8 +507,6 @@ $("f-template").addEventListener("change", bangunField);
 );
 $("btn-terbit").onclick = terbitkan;
 $("btn-hasil-cetak").onclick = () => cetak(suratAktif);
-$("btn-hasil-pdf").onclick = () => bukaPdf(suratAktif);
-$("modal-pdf").onclick = () => bukaPdf(suratAktif);
 $("btn-hasil-salin").onclick = () => salinLink(suratAktif.id);
 $("btn-hasil-baru").onclick = suratBaru;
 document.querySelectorAll(".tab[data-tab]").forEach((b) => (b.onclick = () => pindahTab(b.dataset.tab)));
@@ -550,8 +523,6 @@ window.addEventListener("resize", () => {
 });
 
 if (!ADA_API) {
-  $("btn-hasil-pdf").classList.add("hidden");
-  $("modal-pdf").classList.add("hidden");
   $("f-pdf-publik").closest(".field").classList.add("hidden");
 }
 

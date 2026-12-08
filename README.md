@@ -9,7 +9,7 @@ Aplikasi pembuatan surat dengan **QR tanda tangan** dan **halaman verifikasi kea
 
 1. Admin login dengan akun Google, memilih unit dan jenis surat, lalu mengisi formulir.
 2. Saat **Terbitkan**, aplikasi membuat nomor surat otomatis (`001/YHASB/SMA/XII/2026`) dan kode verifikasi acak, lalu menyimpannya ke Firestore.
-3. Surat dicetak atau disimpan sebagai PDF dari tombol **Cetak / Simpan PDF**.
+3. Surat dicetak dari tombol **Cetak Surat** (untuk file PDF, pilih "Simpan sebagai PDF" di jendela cetak).
 4. Penerima memindai QR. Halaman verifikasi menampilkan **SURAT ASLI**, **SUDAH DICABUT**, atau **TIDAK TERDAFTAR**.
 
 Data di Firestore:
