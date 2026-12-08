@@ -52,3 +52,16 @@ Semua template ada di `js/templates.js`. Setiap template berisi daftar isian (`f
 - Konfigurasi Firebase di `js/config.js` memang boleh terlihat publik; keamanan dijaga oleh `firestore.rules` dan login.
 - **Jangan** menyimpan gambar tanda tangan, stempel, password, atau service account di repo ini (repo publik).
 - Surat yang salah tidak diedit, tetapi **dicabut** dari menu Arsip lalu dibuat ulang.
+
+## Penyimpanan PDF (Railway)
+
+Saat surat diterbitkan, aplikasi membuat PDF A4 dan mengunggahnya ke bucket `arsip-surat`
+di project Railway **surat-yhasb** lewat layanan `surat-api` (kode di folder `server/`).
+
+- Alamat layanan diatur di `API_URL` pada `js/config.js`.
+- Kunci bucket hanya tersimpan di variabel Railway, tidak pernah ada di repo atau browser.
+- Variabel `ADMIN_EMAILS` di layanan `surat-api` harus berisi email yang sama dengan
+  `ADMIN_EMAILS` di `js/config.js` (dipisah koma).
+- Halaman verifikasi menampilkan tombol "Lihat surat asli" hanya untuk surat yang
+  dicentang "Tampilkan salinan PDF" dan belum dicabut. Link PDF berlaku 5 menit.
+- Railway hanya men-deploy ulang layanan jika isi folder `server/` berubah.
