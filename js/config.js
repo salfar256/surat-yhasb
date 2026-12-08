@@ -9,12 +9,12 @@
 //    Nilai-nilai ini memang aman terlihat publik; keamanan dijaga oleh
 //    firestore.rules dan login.
 export const firebaseConfig = {
-  apiKey: "GANTI_API_KEY",
+  apiKey: "AIzaSyCmRLPIWn8FrZu91EIR43zAkuJBW2dK_M8",
   authDomain: "surat-yhasb.firebaseapp.com",
   projectId: "surat-yhasb",
-  storageBucket: "surat-yhasb.appspot.com",
-  messagingSenderId: "GANTI_SENDER_ID",
-  appId: "GANTI_APP_ID",
+  storageBucket: "surat-yhasb.firebasestorage.app",
+  messagingSenderId: "516682847683",
+  appId: "1:516682847683:web:da76ec574f542403bf5976",
 };
 
 // 2) Email Google yang boleh login dan membuat surat.
