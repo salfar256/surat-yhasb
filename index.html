@@ -39,6 +39,7 @@
     <header class="atas">
       <h1><img class="logo-atas" src="img/logo-esurat.png" alt="e-Surat YHASB"></h1>
       <button class="tab aktif" data-tab="buat">Buat Surat</button>
+      <button class="tab" data-tab="jadi">Verifikasi Surat Jadi</button>
       <button class="tab" data-tab="arsip">Arsip</button>
       <span class="user" id="user-email"></span>
       <button class="tab" id="btn-logout">Keluar</button>
@@ -158,6 +159,99 @@
         <div class="pratinjau-wrap" id="pratinjau-wrap">
           <div class="label">Pratinjau (nomor dan QR final muncul setelah diterbitkan)</div>
           <div class="pratinjau-skala" id="pratinjau"></div>
+        </div>
+      </section>
+
+      <!-- SURAT JADI -->
+      <section id="t-jadi" class="buat hidden">
+        <div>
+          <div class="panel" id="jadi-form">
+            <h3>1. Unggah surat yang sudah jadi</h3>
+            <div class="field">
+              <input type="file" id="j-file" accept="application/pdf,.pdf,image/*" multiple>
+              <div class="sub">1 file PDF, atau beberapa foto/scan (tiap foto jadi 1 halaman A4). Isi surat tidak diubah; hanya ditambah kode QR verifikasi.</div>
+              <div class="j-info" id="j-info"></div>
+            </div>
+
+            <hr class="pemisah">
+            <h3>2. Identitas surat</h3>
+            <div class="field">
+              <label>Unit penerbit</label>
+              <select id="j-unit"></select>
+            </div>
+            <div class="field">
+              <label>Judul / jenis surat <span class="wajib">*</span></label>
+              <input type="text" id="j-judul" placeholder="Surat Keputusan">
+            </div>
+            <div class="dua">
+              <div class="field">
+                <label>Nomor surat <span class="wajib">*</span></label>
+                <input type="text" id="j-nomor" placeholder="012/SK/YHASB/XII/2026">
+              </div>
+              <div class="field">
+                <label>Tanggal surat <span class="wajib">*</span></label>
+                <input type="date" id="j-tanggal">
+              </div>
+            </div>
+            <div class="field">
+              <label>Tentang / perihal <span class="wajib">*</span></label>
+              <input type="text" id="j-perihal" placeholder="Pengangkatan Wali Kelas Tahun Pelajaran 2026/2027">
+            </div>
+            <div class="dua">
+              <div class="field">
+                <label>Penandatangan <span class="wajib">*</span></label>
+                <input type="text" id="j-ttd-nama">
+              </div>
+              <div class="field">
+                <label>Jabatan</label>
+                <input type="text" id="j-ttd-jabatan">
+              </div>
+            </div>
+
+            <div id="j-atur" class="hidden">
+              <hr class="pemisah">
+              <h3>3. Posisi kode QR</h3>
+              <div class="sub" style="margin-bottom:8px">Seret QR di pratinjau, atau atur dengan penggeser.</div>
+              <div class="field">
+                <label>Tempel di</label>
+                <select id="j-hal"></select>
+              </div>
+              <div class="j-cepat">
+                <button type="button" class="btn kecil sekunder" id="j-pos-kiri-atas">↖ Kiri atas</button>
+                <button type="button" class="btn kecil sekunder" id="j-pos-kanan-atas">↗ Kanan atas</button>
+                <button type="button" class="btn kecil sekunder" id="j-pos-kiri">↙ Kiri bawah</button>
+                <button type="button" class="btn kecil sekunder" id="j-pos-kanan">↘ Kanan bawah</button>
+              </div>
+              <label class="aset-geser"><span>Ukuran</span><input type="range" id="j-ukuran" min="14" max="50" step="1"><span class="aset-nilai" id="j-ukuran-n"></span></label>
+              <label class="aset-geser"><span>Kiri ↔ Kanan</span><input type="range" id="j-x" min="0" step="1"><span class="aset-nilai" id="j-x-n"></span></label>
+              <label class="aset-geser"><span>Atas ↕ Bawah</span><input type="range" id="j-y" min="0" step="1"><span class="aset-nilai" id="j-y-n"></span></label>
+              <label class="j-cek"><input type="checkbox" id="j-ket" checked> Tulis kode verifikasi di bawah QR</label>
+            </div>
+
+            <div class="field" style="margin-top:12px">
+              <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400">
+                <input type="checkbox" id="j-publik" checked style="width:auto;margin-top:3px">
+                <span>Tampilkan salinan PDF di halaman verifikasi.<br><span class="sub">Hapus centang untuk surat yang memuat data pribadi.</span></span>
+              </label>
+            </div>
+            <button class="btn besar" id="j-terbit">Tempel QR &amp; Terbitkan</button>
+          </div>
+
+          <div class="panel hidden" id="jadi-hasil">
+            <h3>✓ Surat terdaftar</h3>
+            <div class="nomor-besar" id="jh-nomor"></div>
+            <div class="sub" id="jh-id"></div>
+            <div class="aksi">
+              <button class="btn" id="jh-unduh">Unduh PDF ber-QR</button>
+              <button class="btn sekunder" id="jh-salin">Salin link verifikasi</button>
+              <button class="btn sekunder" id="jh-baru">Daftarkan surat lain</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pratinjau-wrap">
+          <div class="label">Pratinjau (QR berisi kode verifikasi asli surat ini)</div>
+          <div class="jadi-pratinjau" id="j-pratinjau"></div>
         </div>
       </section>
 

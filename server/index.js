@@ -1,6 +1,7 @@
 // Layanan kecil e-Surat YHASB untuk menyimpan PDF surat di Railway Bucket.
 //
 //   PUT  /pdf/:id          (admin)  unggah PDF surat  -> surat/<id>.pdf
+//   GET  /pdf/:id          (admin)  isi PDF arsip
 //   GET  /pdf/:id/link     (admin)  link unduh sementara untuk arsip
 //   PUT/GET /lampiran/:id/:n (admin) gambar lampiran surat (n=1..10) atau PDF lampiran (n=p1..p5)
 //   PUT/GET/DELETE /aset/:kunci/:jenis (admin) tanda tangan/stempel PNG per orang (jenis = ttd|stempel|posisi)
@@ -215,6 +216,23 @@ const server = http.createServer(async (req, res) => {
         throw e;
       }
       res.writeHead(200, { "Content-Type": posisi ? "application/json" : "image/png", "Cache-Control": "no-store" });
+      for await (const potong of obj.Body) res.write(potong);
+      return res.end();
+    }
+
+    // GET /pdf/:id (admin): isi PDF arsip untuk ditampilkan di aplikasi
+    if (req.method === "GET" && bagian[0] === "pdf" && bagian.length === 2) {
+      const id = bagian[1];
+      if (!POLA_ID.test(id)) throw new Galat(400, "ID tidak valid");
+      await cekAdmin(req);
+      let obj;
+      try {
+        obj = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: kunci(id) }));
+      } catch (e) {
+        if (e?.$metadata?.httpStatusCode === 404 || e?.name === "NoSuchKey") throw new Galat(404, "PDF belum tersimpan");
+        throw e;
+      }
+      res.writeHead(200, { "Content-Type": "application/pdf", "Cache-Control": "private, no-store" });
       for await (const potong of obj.Body) res.write(potong);
       return res.end();
     }

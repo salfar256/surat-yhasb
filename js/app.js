@@ -3,6 +3,7 @@ import { UNITS, getUnit } from "./units.js";
 import { TEMPLATES, getTemplate, perihalDari } from "./templates.js";
 import { renderSurat, verifyLink, cekSemuaAset, adaLampiran, jabatanLengkap } from "./render.js";
 import { hariIni, idAcak, formatNomor, tahunDari, tglIndo } from "./util.js";
+import { initSuratJadi, tampilSuratJadi } from "./suratjadi.js";
 
 const FB_VER = "10.12.2";
 const $ = (id) => document.getElementById(id);
@@ -543,7 +544,28 @@ async function gabungPdf(blobSurat, blobsLampiran) {
   return new Blob([await hasil.save()], { type: "application/pdf" });
 }
 
+// Surat jadi (diunggah): ambil PDF ber-QR dari arsip (khusus admin).
+const cacheBerkas = {};
+async function ambilPdfArsip(s) {
+  if (cacheBerkas[s.id]) return cacheBerkas[s.id];
+  const r = await fetch(`${API_URL}/pdf/${encodeURIComponent(s.id)}`, { headers: { Authorization: `Bearer ${await tokenAdmin()}` } });
+  if (!r.ok) throw new Error(r.status === 404 ? "PDF belum tersimpan" : `HTTP ${r.status}`);
+  return (cacheBerkas[s.id] = await r.blob());
+}
+
 async function cetak(surat) {
+  if (surat.sumber === "unggah") {
+    const w = window.open("", "_blank");
+    try {
+      const blob = await ambilPdfArsip(surat);
+      const url = URL.createObjectURL(blob);
+      if (w) w.location.href = url; else location.href = url;
+    } catch (e) {
+      w?.close();
+      alert("Gagal membuka PDF: " + (e.message || e));
+    }
+    return;
+  }
   const urls = surat._gambar || (await muatGambar(surat).catch(() => []));
   const halPdf = surat._halPdf || (await muatPdfLampiran(surat).catch(() => ({ hal: [] }))).hal;
   const ttd = surat._ttd || (await muatTtd(surat).catch(() => ({})));
@@ -945,6 +967,21 @@ function bukaModal(s) {
   suratAktif = s;
   $("modal-judul").textContent = `${s.nomor} · ${s.jenis}`;
   $("modal-cabut").classList.toggle("hidden", s.status === "dicabut");
+  if (s.sumber === "unggah") {
+    $("modal-cetak").textContent = "Buka PDF";
+    $("modal-isi").innerHTML = `<article class="surat lampiran-hal"><div class="lampiran-kosong">Memuat PDF…</div></article>`;
+    $("modal").classList.remove("hidden");
+    pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
+    ambilPdfArsip(s).then((b) => halamanPdf(b)).then(({ hal }) => {
+      if (suratAktif !== s) return;
+      $("modal-isi").innerHTML = hal.map((u) => `<article class="surat lampiran-pdf"><img src="${u}" alt=""></article>`).join("");
+      pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
+    }).catch((e) => {
+      $("modal-isi").innerHTML = `<article class="surat lampiran-hal"><div class="lampiran-kosong">${e.message || e}</div></article>`;
+    });
+    return;
+  }
+  $("modal-cetak").textContent = "Cetak";
   $("modal-isi").innerHTML = renderSurat(s, cacheGambar[s.id] || [], cachePdf[s.id]?.hal || [], { ttd: cacheTtd[s.id] || {} });
   $("modal").classList.remove("hidden");
   pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));
@@ -986,7 +1023,9 @@ function pindahTab(nama) {
   document.querySelectorAll(".tab[data-tab]").forEach((b) => b.classList.toggle("aktif", b.dataset.tab === nama));
   $("t-buat").classList.toggle("hidden", nama !== "buat");
   $("t-arsip").classList.toggle("hidden", nama !== "arsip");
+  $("t-jadi").classList.toggle("hidden", nama !== "jadi");
   if (nama === "arsip") muatArsip();
+  else if (nama === "jadi") tampilSuratJadi();
   else segarkan();
 }
 
@@ -1056,6 +1095,7 @@ $("f-ttd-nama").addEventListener("input", () => { clearTimeout(bangunTtdUtama._t
 $("btn-tambah-ttd").onclick = tambahTtdLain;
 bangunTtdUtama();
 bangunTtdLain();
+initSuratJadi({ fb: () => fb, tokenAdmin, toast, muatSkrip, pdfjs, PDFLIB, ADA_API, DEMO, salinLink });
 $("f-template").addEventListener("change", bangunField);
 ["f-tanggal", "f-urut", "f-ttd-nama", "f-ttd-jabatan", "f-ttd-nip", "f-mode"].forEach((id) =>
   $(id).addEventListener("input", segarkan)
