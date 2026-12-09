@@ -1018,6 +1018,47 @@ async function cabut() {
   }
 }
 
+// Hapus permanen: PDF & lampiran di bucket Railway, lalu data di Firebase.
+async function hapusPermanen() {
+  const s = suratAktif;
+  if (!s) return;
+  const ketik = prompt(
+    `HAPUS PERMANEN surat ${s.nomor}?\n\n` +
+    "PDF, lampiran, tanda tangan, dan data surat akan dihapus dari arsip dan tidak bisa dikembalikan. " +
+    "QR pada surat yang sudah beredar akan tampil \"tidak terdaftar\".\n\n" +
+    "Jika surat hanya perlu dibatalkan, pakai tombol Cabut.\n\nKetik HAPUS untuk melanjutkan:");
+  if (ketik === null) return;
+  if (ketik.trim().toUpperCase() !== "HAPUS") { toast("Dibatalkan: ketik HAPUS untuk menghapus"); return; }
+  const btn = $("modal-hapus");
+  btn.disabled = true;
+  btn.textContent = "Menghapus…";
+  try {
+    if (ADA_API && !DEMO) {
+      const r = await fetch(`${API_URL}/surat/${encodeURIComponent(s.id)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${await tokenAdmin()}` },
+      });
+      if (!r.ok) throw new Error("Berkas di Railway gagal dihapus: " + ((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`));
+    }
+    const { db, fs } = fb;
+    const batch = fs.writeBatch(db);
+    batch.delete(fs.doc(db, "surat", s.id));
+    batch.delete(fs.doc(db, "verifikasi", s.id));
+    await batch.commit();
+    arsip = arsip.filter((x) => x.id !== s.id);
+    for (const c of [cacheGambar, cachePdf, cacheTtd, cacheBerkas]) delete c[s.id];
+    $("modal").classList.add("hidden");
+    gambarArsip();
+    toast(`Surat ${s.nomor} dihapus permanen`);
+  } catch (e) {
+    console.error(e);
+    alert("Gagal menghapus: " + (e.message || e));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Hapus permanen";
+  }
+}
+
 // ---------------------------------------------------------------- TAB & AUTH
 function pindahTab(nama) {
   document.querySelectorAll(".tab[data-tab]").forEach((b) => b.classList.toggle("aktif", b.dataset.tab === nama));
@@ -1112,6 +1153,7 @@ $("modal-tutup").onclick = () => $("modal").classList.add("hidden");
 $("modal-cetak").onclick = () => cetak(suratAktif);
 $("modal-salin").onclick = () => salinLink(suratAktif.id);
 $("modal-cabut").onclick = cabut;
+$("modal-hapus").onclick = hapusPermanen;
 window.addEventListener("resize", () => {
   pasSkala($("pratinjau-wrap"), $("pratinjau"));
   if (!$("modal").classList.contains("hidden")) pasSkala($("modal").querySelector(".gulir"), $("modal-isi"));

@@ -1,6 +1,7 @@
 // Layanan kecil e-Surat YHASB untuk menyimpan PDF surat di Railway Bucket.
 //
 //   PUT  /pdf/:id          (admin)  unggah PDF surat  -> surat/<id>.pdf
+//   DELETE /surat/:id      (admin)  hapus permanen PDF + semua lampiran surat
 //   GET  /pdf/:id          (admin)  isi PDF arsip
 //   GET  /pdf/:id/link     (admin)  link unduh sementara untuk arsip
 //   PUT/GET /lampiran/:id/:n (admin) gambar lampiran surat (n=1..10) atau PDF lampiran (n=p1..p5)
@@ -14,7 +15,7 @@
 // Kunci bucket hanya ada di server ini, tidak pernah dikirim ke browser.
 
 import http from "node:http";
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
@@ -218,6 +219,23 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": posisi ? "application/json" : "image/png", "Cache-Control": "no-store" });
       for await (const potong of obj.Body) res.write(potong);
       return res.end();
+    }
+
+    // DELETE /surat/:id (admin): hapus permanen PDF surat dan semua lampirannya dari bucket
+    if (req.method === "DELETE" && bagian[0] === "surat" && bagian.length === 2) {
+      const id = bagian[1];
+      if (!POLA_ID.test(id)) throw new Galat(400, "ID tidak valid");
+      const email = await cekAdmin(req);
+      const kunciHapus = [kunci(id)];
+      let token;
+      do {
+        const daftar = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: `lampiran/${id}/`, ContinuationToken: token }));
+        for (const o of daftar.Contents || []) kunciHapus.push(o.Key);
+        token = daftar.IsTruncated ? daftar.NextContinuationToken : undefined;
+      } while (token);
+      for (const k of kunciHapus) await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: k }));
+      console.log(`hapus ${id} oleh ${email}: ${kunciHapus.length} berkas`);
+      return json(res, 200, { ok: true, dihapus: kunciHapus.length });
     }
 
     // GET /pdf/:id (admin): isi PDF arsip untuk ditampilkan di aplikasi
